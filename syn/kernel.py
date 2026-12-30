@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from syn.ansi import parse_ansi_grid
 from syn.automata import AutomataEngine, AutomataError
+from syn.bridge import WorkspaceBridge
 from syn.hdc import HDCMemory
 from syn.queue import ContinuationQueue
 from syn.verifier import MicroVerifier
@@ -57,6 +58,7 @@ class SynKernel:
         self.__hdc = HDCMemory()
         self.__verifier = MicroVerifier()
         self.__queue = ContinuationQueue()
+        self.__bridge = WorkspaceBridge()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -95,6 +97,9 @@ class SynKernel:
             "QUEUE_TICK": self._handle_queue_tick,
             "QUEUE_STATUS": self._handle_queue_status,
             "ANSI_PARSE": self._handle_ansi_parse,
+            "BRIDGE_IMPORT": self._handle_bridge_import,
+            "BRIDGE_DIFF": self._handle_bridge_diff,
+            "BRIDGE_EXPORT": self._handle_bridge_export,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -466,3 +471,14 @@ class SynKernel:
 
     def _handle_ansi_parse(self, args: dict[str, Any]) -> dict[str, Any]:
         return parse_ansi_grid(args.get("buffer", ""))
+
+    def _handle_bridge_import(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__bridge.import_dir(str(args.get("root_dir", "")), self.__fs)
+
+    def _handle_bridge_diff(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__bridge.diff(self.__fs)
+
+    def _handle_bridge_export(self, args: dict[str, Any]) -> dict[str, Any]:
+        approve = args.get("approve", False)
+        return self.__bridge.export(self.__fs, approve=approve is True)
