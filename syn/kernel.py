@@ -5,8 +5,10 @@ from __future__ import annotations
 import ast
 from typing import Any, Callable
 
+from syn.ansi import parse_ansi_grid
 from syn.automata import AutomataEngine, AutomataError
 from syn.hdc import HDCMemory
+from syn.queue import ContinuationQueue
 from syn.verifier import MicroVerifier
 from syn.branch import BranchManager
 from syn.cas import CASFS
@@ -54,6 +56,7 @@ class SynKernel:
         self.__automata = AutomataEngine()
         self.__hdc = HDCMemory()
         self.__verifier = MicroVerifier()
+        self.__queue = ContinuationQueue()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -88,6 +91,10 @@ class SynKernel:
             "HDC_QUERY": self._handle_hdc_query,
             "HDC_STATS": self._handle_hdc_stats,
             "VM_VERIFY": self._handle_vm_verify,
+            "QUEUE_PUSH": self._handle_queue_push,
+            "QUEUE_TICK": self._handle_queue_tick,
+            "QUEUE_STATUS": self._handle_queue_status,
+            "ANSI_PARSE": self._handle_ansi_parse,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -437,3 +444,25 @@ class SynKernel:
             initial_vars=initial_vars,
             bounds=bounds,
         )
+
+    def _handle_queue_push(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__queue.enqueue(
+            syscall_name=str(args.get("syscall", "")),
+            args=args.get("args"),
+            label=str(args.get("label", "")),
+        )
+
+    def _handle_queue_tick(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__queue.tick(
+            dispatcher=lambda syscall_name, payload: self.syscall(
+                syscall_name, payload
+            )
+        )
+
+    def _handle_queue_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__queue.status()
+
+    def _handle_ansi_parse(self, args: dict[str, Any]) -> dict[str, Any]:
+        return parse_ansi_grid(args.get("buffer", ""))
