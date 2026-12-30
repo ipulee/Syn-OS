@@ -22,6 +22,7 @@ Instead of forcing AI agents to type fragile 1970s shell/Bash strings, `syn-os` 
 - **Micro-Verifier (`v0.8`)** — Static safety and bounds checker (`VM_VERIFY`) catching division by zero, stack underflow, invalid jumps, undefined vars, and disallowed opcodes before `MicroVM` runs.
 - **Continuation Queue (`v0.9`)** — Pause/resume single-step task execution (`QUEUE_PUSH`, `QUEUE_TICK`, `QUEUE_STATUS`) resilient to mobile OS freezes.
 - **ANSI Spatial Parser (`v0.9`)** — Pure-Python ANSI escape stripper and 2D button/field coordinate extractor (`ANSI_PARSE`) without vision models.
+- **MCP Server (`v1.0`)** — Pure-Python JSON-RPC 2.0 stdio server (`python3 -m syn --mcp`) for Claude Desktop, Claude Code, Antigravity, and any MCP client.
 
 ## Requirements
 
@@ -42,6 +43,24 @@ python3 -m syn --call '{"name":"FS_LIST","args":{}}'
 
 # Start interactive JSON-line REPL (type `quit` to exit)
 python3 -m syn
+
+# Run as an MCP stdio server (Claude / Antigravity / MCP clients)
+python3 -m syn --mcp
+```
+
+### Connecting to Claude / Antigravity (MCP)
+
+Add this to your client's MCP server configuration:
+
+```json
+{
+  "mcpServers": {
+    "syn-os": {
+      "command": "python3",
+      "args": ["-m", "syn", "--mcp"]
+    }
+  }
+}
 ```
 
 ### Python API Example
