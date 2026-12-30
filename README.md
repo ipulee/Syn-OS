@@ -22,7 +22,8 @@ Instead of forcing AI agents to type fragile 1970s shell/Bash strings, `syn-os` 
 - **Micro-Verifier (`v0.8`)** — Static safety and bounds checker (`VM_VERIFY`) catching division by zero, stack underflow, invalid jumps, undefined vars, and disallowed opcodes before `MicroVM` runs.
 - **Continuation Queue (`v0.9`)** — Pause/resume single-step task execution (`QUEUE_PUSH`, `QUEUE_TICK`, `QUEUE_STATUS`) resilient to mobile OS freezes.
 - **ANSI Spatial Parser (`v0.9`)** — Pure-Python ANSI escape stripper and 2D button/field coordinate extractor (`ANSI_PARSE`) without vision models.
-- **MCP Server (`v1.0`)** — Pure-Python JSON-RPC 2.0 stdio server (`python3 -m syn --mcp`) for Claude Desktop, Claude Code, Antigravity, and any MCP client.
+- **MCP Server (`v1.0`–`v1.1`)** — Pure-Python JSON-RPC 2.0 stdio server (`python3 -m syn --mcp`) with rich tool schemas, risk annotations, `structuredContent`, and `server/discover`.
+- **Workspace Bridge (`v1.2`)** — Safe shadow-workspace bridge (`BRIDGE_IMPORT`, `BRIDGE_DIFF`, `BRIDGE_EXPORT`) skipping secrets and requiring explicit `approve=true` before modifying real files.
 
 ## Requirements
 
