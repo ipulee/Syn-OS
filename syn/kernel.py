@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from syn.automata import AutomataEngine, AutomataError
 from syn.hdc import HDCMemory
+from syn.verifier import MicroVerifier
 from syn.branch import BranchManager
 from syn.cas import CASFS
 from syn.fork import ForkError, ShadowFrameManager
@@ -52,6 +53,7 @@ class SynKernel:
         self.__replay = ReplayEngine()
         self.__automata = AutomataEngine()
         self.__hdc = HDCMemory()
+        self.__verifier = MicroVerifier()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -85,6 +87,7 @@ class SynKernel:
             "HDC_BUNDLE": self._handle_hdc_bundle,
             "HDC_QUERY": self._handle_hdc_query,
             "HDC_STATS": self._handle_hdc_stats,
+            "VM_VERIFY": self._handle_vm_verify,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -424,3 +427,13 @@ class SynKernel:
     def _handle_hdc_stats(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
         return self.__hdc.stats()
+
+    def _handle_vm_verify(self, args: dict[str, Any]) -> dict[str, Any]:
+        program = args.get("program", [])
+        initial_vars = args.get("variables")
+        bounds = args.get("bounds")
+        return self.__verifier.verify(
+            program,
+            initial_vars=initial_vars,
+            bounds=bounds,
+        )
