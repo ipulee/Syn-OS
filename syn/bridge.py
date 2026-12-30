@@ -20,6 +20,13 @@ _IGNORED_DIRS = frozenset(
 )
 _SENSITIVE_NAMES = frozenset({".env", "id_rsa", "id_ed25519", "credentials.json"})
 _SENSITIVE_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".pyc"})
+_DEFERRED_EXEC_NAMES = frozenset(
+    {".bashrc", ".bash_profile", ".profile", ".zshrc", ".mcp.json"}
+)
+_DEFERRED_EXEC_PATHS = frozenset(
+    {".vscode/tasks.json", ".vscode/settings.json"}
+)
+_DEFERRED_EXEC_PREFIXES = (".git/hooks/", ".github/workflows/")
 
 
 class WorkspaceBridge:
@@ -30,7 +37,17 @@ class WorkspaceBridge:
         self._root: Path | None = None
         self._baseline: dict[str, str] = {}
 
+    @staticmethod
+    def _is_deferred_exec(rel_path: Path) -> bool:
+        posix = rel_path.as_posix().lower()
+        name = rel_path.name.lower()
+        if name in _DEFERRED_EXEC_NAMES or posix in _DEFERRED_EXEC_PATHS:
+            return True
+        return any(posix.startswith(prefix) for prefix in _DEFERRED_EXEC_PREFIXES)
+
     def _is_blocked(self, rel_path: Path) -> bool:
+        if self._is_deferred_exec(rel_path):
+            return True
         for part in rel_path.parts:
             if part in _IGNORED_DIRS:
                 return True
@@ -157,6 +174,8 @@ class WorkspaceBridge:
                 continue
 
             rel = Path(vpath.lstrip("/"))
+            if self._is_deferred_exec(rel):
+                raise ValueError(f"Refusing deferred-execution path: {vpath}")
             if self._is_blocked(rel):
                 raise ValueError(f"Refusing to modify protected path: {vpath}")
 

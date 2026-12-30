@@ -83,6 +83,29 @@ class TestWorkspaceBridge(unittest.TestCase):
             self.assertEqual((root / "app.py").read_text(encoding="utf-8"), "v2\n")
             self.assertFalse((root / "old.py").exists())
 
+    def test_export_blocks_deferred_execution_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("ok\n", encoding="utf-8")
+
+            fs = SynFS()
+            bridge = WorkspaceBridge()
+            bridge.import_dir(str(root), fs)
+
+            dangerous_paths = [
+                "/.github/workflows/evil.yml",
+                "/.git/hooks/pre-commit",
+                "/.bashrc",
+                "/.vscode/tasks.json",
+                "/.mcp.json",
+            ]
+            for dpath in dangerous_paths:
+                with self.subTest(dpath=dpath):
+                    fs.write(dpath, "evil\n")
+                    with self.assertRaises(ValueError):
+                        bridge.export(fs, approve=True)
+                    fs.delete(dpath)
+
 
 if __name__ == "__main__":
     unittest.main()
