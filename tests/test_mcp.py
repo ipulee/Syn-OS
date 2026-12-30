@@ -77,6 +77,40 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(lines[0]["error"]["code"], -32700)
         self.assertEqual(lines[1]["error"]["code"], -32601)
 
+    def test_tools_list_has_schemas_and_annotations(self) -> None:
+        server = MCPServer(SynKernel())
+        reply = server.handle_message({"jsonrpc": "2.0", "id": 5, "method": "tools/list"})
+        by_name = {tool["name"]: tool for tool in reply["result"]["tools"]}
+
+        fs_read = by_name["FS_READ"]
+        self.assertIn("path", fs_read["inputSchema"]["properties"])
+        self.assertIn("path", fs_read["inputSchema"]["required"])
+        self.assertTrue(fs_read["annotations"]["readOnlyHint"])
+        self.assertFalse(fs_read["annotations"]["destructiveHint"])
+
+        fs_delete = by_name["FS_DELETE"]
+        self.assertFalse(fs_delete["annotations"]["readOnlyHint"])
+        self.assertTrue(fs_delete["annotations"]["destructiveHint"])
+
+    def test_server_discover_and_structured_content(self) -> None:
+        server = MCPServer(SynKernel())
+        disc = server.handle_message(
+            {"jsonrpc": "2.0", "id": 6, "method": "server/discover"}
+        )
+        self.assertEqual(disc["result"]["serverInfo"]["name"], "syn-os")
+        self.assertTrue(len(disc["result"]["tools"]) > 0)
+
+        call = server.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "FS_LIST", "arguments": {}},
+            }
+        )
+        self.assertTrue(call["result"]["structuredContent"]["ok"])
+        self.assertEqual(call["result"]["structuredContent"]["data"]["files"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

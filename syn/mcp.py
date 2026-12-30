@@ -57,8 +57,183 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
 }
 
 
+_READ_ONLY_TOOLS = frozenset(
+    {
+        "FS_READ",
+        "FS_LIST",
+        "MEM_QUERY",
+        "CAS_GET",
+        "CAS_SEARCH",
+        "CAS_HISTORY",
+        "BRANCH_LIST",
+        "VM_VERIFY",
+        "IMMUNE_STATUS",
+        "IPC_ENCODE",
+        "IPC_DECODE",
+        "GENOME_PROFILE",
+        "AUTOMATA_LIST",
+        "HDC_QUERY",
+        "HDC_STATS",
+        "QUEUE_STATUS",
+        "ANSI_PARSE",
+    }
+)
+
+_DESTRUCTIVE_TOOLS = frozenset({"FS_DELETE", "BRANCH_PRUNE", "SYS_ROLLBACK"})
+
+
+def _schema(
+    properties: dict[str, Any] | None = None,
+    required: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties or {},
+        "required": required or [],
+        "additionalProperties": True,
+    }
+
+
+_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    "FS_WRITE": _schema(
+        {"path": {"type": "string"}, "content": {"type": "string"}},
+        ["path", "content"],
+    ),
+    "FS_READ": _schema({"path": {"type": "string"}}, ["path"]),
+    "FS_DELETE": _schema({"path": {"type": "string"}}, ["path"]),
+    "FS_LIST": _schema({"prefix": {"type": "string", "default": "/"}}),
+    "SYS_FORK": _schema({"label": {"type": "string", "default": "shadow"}}),
+    "SYS_COMMIT": _schema(),
+    "SYS_ROLLBACK": _schema(),
+    "MEM_QUERY": _schema(
+        {
+            "type": {"type": "string", "enum": ["any", "class", "function"]},
+            "name": {"type": "string"},
+            "path": {"type": "string"},
+        }
+    ),
+    "CAS_PUT": _schema(
+        {
+            "intent": {"type": "string"},
+            "content": {"type": "string"},
+            "tags": {"type": "array", "items": {"type": "string"}},
+            "branch": {"type": "string"},
+            "inode_id": {"type": "string"},
+        },
+        ["intent", "content"],
+    ),
+    "CAS_GET": _schema(
+        {
+            "rev_id": {"type": "integer"},
+            "inode_id": {"type": "string"},
+            "branch": {"type": "string"},
+        }
+    ),
+    "CAS_SEARCH": _schema(
+        {"query": {"type": "string"}, "branch": {"type": "string"}},
+        ["query"],
+    ),
+    "CAS_HISTORY": _schema(
+        {"inode_id": {"type": "string"}, "branch": {"type": "string"}},
+        ["inode_id"],
+    ),
+    "BRANCH_CREATE": _schema(
+        {"name": {"type": "string"}, "from_branch": {"type": "string"}},
+        ["name"],
+    ),
+    "BRANCH_CHECKOUT": _schema({"name": {"type": "string"}}, ["name"]),
+    "BRANCH_MERGE": _schema(
+        {"source": {"type": "string"}, "target": {"type": "string"}},
+        ["source"],
+    ),
+    "BRANCH_PRUNE": _schema({"name": {"type": "string"}}, ["name"]),
+    "BRANCH_LIST": _schema(),
+    "VM_RUN": _schema(
+        {
+            "program": {"type": "array", "items": {"type": "object"}},
+            "variables": {"type": "object"},
+        },
+        ["program"],
+    ),
+    "VM_VERIFY": _schema(
+        {
+            "program": {"type": "array", "items": {"type": "object"}},
+            "variables": {"type": "object"},
+            "bounds": {"type": "object"},
+        },
+        ["program"],
+    ),
+    "IMMUNE_STATUS": _schema(),
+    "IPC_ENCODE": _schema(
+        {
+            "status": {"type": "integer"},
+            "intent": {"type": "integer"},
+            "pointer": {"type": "integer"},
+            "tag": {"type": "string"},
+        },
+        ["status", "intent"],
+    ),
+    "IPC_DECODE": _schema({"frame_hex": {"type": "string"}}, ["frame_hex"]),
+    "GENOME_FEEDBACK": _schema({"event": {"type": "string"}}, ["event"]),
+    "GENOME_PROFILE": _schema(),
+    "REPLAY_RECORD": _schema(
+        {
+            "event_type": {"type": "string"},
+            "target": {"type": "string"},
+            "outcome": {"type": "string"},
+        },
+        ["event_type", "target"],
+    ),
+    "REPLAY_RUN": _schema({"min_count": {"type": "integer", "default": 2}}),
+    "AUTOMATA_REGISTER": _schema({"spec": {"type": "object"}}, ["spec"]),
+    "AUTOMATA_RUN": _schema({"name": {"type": "string"}}, ["name"]),
+    "AUTOMATA_LIST": _schema(),
+    "HDC_BIND": _schema(
+        {
+            "a": {"type": "string"},
+            "b": {"type": "string"},
+            "store_as": {"type": "string"},
+        },
+        ["a", "b"],
+    ),
+    "HDC_BUNDLE": _schema(
+        {
+            "labels": {"type": "array", "items": {"type": "string"}},
+            "store_as": {"type": "string"},
+        },
+        ["labels"],
+    ),
+    "HDC_QUERY": _schema(
+        {"label": {"type": "string"}, "top_k": {"type": "integer", "default": 5}},
+        ["label"],
+    ),
+    "HDC_STATS": _schema(),
+    "QUEUE_PUSH": _schema(
+        {
+            "syscall": {"type": "string"},
+            "args": {"type": "object"},
+            "label": {"type": "string"},
+        },
+        ["syscall"],
+    ),
+    "QUEUE_TICK": _schema(),
+    "QUEUE_STATUS": _schema(),
+    "ANSI_PARSE": _schema({"buffer": {"type": "string"}}, ["buffer"]),
+}
+
+
+def _tool_annotations(name: str) -> dict[str, bool]:
+    read_only = name in _READ_ONLY_TOOLS
+    return {
+        "readOnlyHint": read_only,
+        "destructiveHint": name in _DESTRUCTIVE_TOOLS,
+        "idempotentHint": read_only,
+        "openWorldHint": False,
+    }
+
+
 def build_tool_list(kernel: SynKernel) -> list[dict[str, Any]]:
-    """Build the MCP tools/list entries from the kernel allow-list."""
+    """Build enriched MCP tools/list entries with schemas and annotations."""
     tools: list[dict[str, Any]] = []
     for name in kernel.list_syscalls():
         tools.append(
@@ -67,11 +242,8 @@ def build_tool_list(kernel: SynKernel) -> list[dict[str, Any]]:
                 "description": _TOOL_DESCRIPTIONS.get(
                     name, f"Invoke synthetic syscall {name}."
                 ),
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": True,
-                },
+                "inputSchema": _TOOL_SCHEMAS.get(name, _schema()),
+                "annotations": _tool_annotations(name),
             }
         )
     return tools
@@ -115,6 +287,20 @@ class MCPServer:
         if method == "ping":
             return self._result_response(msg_id, {})
 
+        if method == "server/discover":
+            return self._result_response(
+                msg_id,
+                {
+                    "serverInfo": {
+                        "name": "syn-os",
+                        "version": syn.__version__,
+                    },
+                    "protocolVersion": MCP_PROTOCOL_VERSION,
+                    "capabilities": {"tools": {}},
+                    "tools": build_tool_list(self.kernel),
+                },
+            )
+
         if method == "tools/list":
             return self._result_response(
                 msg_id,
@@ -132,15 +318,17 @@ class MCPServer:
                 return self._error_response(msg_id, -32602, "Arguments must be a dict")
 
             response = self.kernel.syscall(tool_name, arguments)
+            payload = response.to_dict()
             return self._result_response(
                 msg_id,
                 {
                     "content": [
                         {
                             "type": "text",
-                            "text": json.dumps(response.to_dict(), ensure_ascii=False),
+                            "text": json.dumps(payload, ensure_ascii=False),
                         }
                     ],
+                    "structuredContent": payload,
                     "isError": not response.ok,
                 },
             )
