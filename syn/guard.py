@@ -39,7 +39,30 @@ _INJECTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
+    (
+        "SECRET_TOKEN_LEAK",
+        re.compile(
+            r"(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,})"
+        ),
+    ),
 )
+
+_SECRET_REDACT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("[REDACTED_OPENAI_KEY]", re.compile(r"sk-[A-Za-z0-9_-]{16,}")),
+    ("[REDACTED_GROQ_KEY]", re.compile(r"gsk_[A-Za-z0-9]{16,}")),
+    ("[REDACTED_GEMINI_KEY]", re.compile(r"AIza[A-Za-z0-9_-]{20,}")),
+    ("[REDACTED_GITHUB_TOKEN]", re.compile(r"ghp_[A-Za-z0-9]{20,}")),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Redact common API key patterns from untrusted text or logs."""
+    if not isinstance(text, str):
+        raise ValueError("redact_secrets requires string 'text'.")
+    cleaned = text
+    for replacement, pattern in _SECRET_REDACT_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    return cleaned
 
 
 def sanitize_text(text: str) -> dict[str, Any]:

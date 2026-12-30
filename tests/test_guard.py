@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from syn.guard import AuditLog, sanitize_text, scan_text
+from syn.guard import AuditLog, redact_secrets, sanitize_text, scan_text
 
 
 class TestGuardAndAudit(unittest.TestCase):
@@ -47,6 +47,23 @@ class TestGuardAndAudit(unittest.TestCase):
             self.assertTrue(rows[1]["ok"])
         finally:
             log.close()
+
+    def test_scan_and_redact_api_keys(self) -> None:
+        sample = (
+            "OPENAI=sk-1234567890abcdef1234 "
+            "GROQ=gsk_1234567890abcdefghij "
+            "GH=ghp_1234567890abcdefghijkl"
+        )
+        scan = scan_text(sample)
+        self.assertFalse(scan["safe"])
+        rules = {item["rule"] for item in scan["findings"]}
+        self.assertIn("SECRET_TOKEN_LEAK", rules)
+
+        redacted = redact_secrets(sample)
+        self.assertIn("[REDACTED_OPENAI_KEY]", redacted)
+        self.assertIn("[REDACTED_GROQ_KEY]", redacted)
+        self.assertIn("[REDACTED_GITHUB_TOKEN]", redacted)
+        self.assertNotIn("sk-1234567890abcdef1234", redacted)
 
 
 if __name__ == "__main__":
