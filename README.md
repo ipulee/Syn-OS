@@ -1,95 +1,50 @@
 # syn-os
 
-Zero-dependency, pure-Python micro-kernel and runtime for autonomous AI agents.
+Zero-dependency, pure-Python **Zero-Bash sandbox and MCP runtime** for AI agents — built and tested on Android Termux for phones and 512 MB RAM servers.
 
-Instead of forcing AI agents to type fragile 1970s shell/Bash strings, `syn-os` provides a typed **synthetic syscall** boundary, isolated virtual storage, transactional state-forking, a sandboxed bytecode VM, and a silent quarantine honeypot — all built strictly with the Python standard library.
+Instead of giving an AI agent raw shell strings (`bash`, `subprocess`) or requiring Docker/Firecracker, `syn-os` provides an isolated in-memory workspace with typed syscalls, human-approved diffs, deferred-execution protection, hidden-text sanitization, and deterministic 0-token workflows.
 
-## Features
+## Recommended Usage (`--profile core`)
 
-- **Zero-Bash `SynKernel` (`v0.1`)** — Typed syscall dispatcher (`SyscallRequest` / `SyscallResponse`) with Ring 0/3 separation and AST-based `MEM_QUERY` symbol lookup.
-- **Isolated `SynFS` (`v0.1`)** — In-memory virtual filesystem with strict path traversal protection.
-- **Shadow Frames (`v0.1`)** — Transactional `SYS_FORK`, `SYS_COMMIT`, and `SYS_ROLLBACK`.
-- **`CAS-FS` (`v0.2`)** — Immutable SQLite content-addressable semantic inode store with SHA-256 deduplication and full revision history.
-- **Time-Travel Branching (`v0.2`)** — Named parallel branches (`BRANCH_CREATE`, `BRANCH_CHECKOUT`, `BRANCH_MERGE`, `BRANCH_PRUNE`) for speculative experiments.
-- **`MicroVM` (`v0.3`)** — Bounded stack-based bytecode interpreter with step limits and zero `exec()` / `eval()`.
-- **`ImmuneSystem` (`v0.3`)** — Anomaly scoring that silently diverts repeated shell/traversal probes into a fake honeypot bubble.
-- **Binary IPC (`v0.4`)** — Checksummed fixed 32-byte agent-to-agent frames via `struct` + `zlib`.
-- **Epigenetic Genome (`v0.4`)** — Adaptive behavioral trait weights updated by feedback (`undo`, `commit`, `error`, `refactor`).
-- **Hippocampal Replay (`v0.4`)** — Reverse-replay memory pruning and pattern consolidation.
-- **CLI & JSON-line REPL (`v0.5`)** — Run directly with `python3 -m syn`.
-- **Automata Engine (`v0.6`)** — Compiled deterministic 0-token FSM workflows (`AUTOMATA_REGISTER`, `AUTOMATA_RUN`, `AUTOMATA_LIST`) with per-state syscall allowlists and retry budgets.
-- **HDC Binary Memory (`v0.7`)** — 10,000-bit hyperdimensional associative memory (`HDC_BIND`, `HDC_BUNDLE`, `HDC_QUERY`, `HDC_STATS`) using XOR binding and Hamming similarity (~1.25 KB per concept).
-- **Micro-Verifier (`v0.8`)** — Static safety and bounds checker (`VM_VERIFY`) catching division by zero, stack underflow, invalid jumps, undefined vars, and disallowed opcodes before `MicroVM` runs.
-- **Continuation Queue (`v0.9`)** — Pause/resume single-step task execution (`QUEUE_PUSH`, `QUEUE_TICK`, `QUEUE_STATUS`) resilient to mobile OS freezes.
-- **ANSI Spatial Parser (`v0.9`)** — Pure-Python ANSI escape stripper and 2D button/field coordinate extractor (`ANSI_PARSE`) without vision models.
-- **MCP Server (`v1.0`–`v1.1`)** — Pure-Python JSON-RPC 2.0 stdio server (`python3 -m syn --mcp`) with rich tool schemas, risk annotations, `structuredContent`, and `server/discover`.
-- **Workspace Bridge (`v1.2`)** — Safe shadow-workspace bridge (`BRIDGE_IMPORT`, `BRIDGE_DIFF`, `BRIDGE_EXPORT`) skipping secrets and requiring explicit `approve=true` before modifying real files.
-- **Guard & Audit Firewall (`v1.3`)** — Hidden ANSI/Unicode sanitizer (`GUARD_SANITIZE`), prompt-injection scanner (`GUARD_SCAN`), and append-only SQLite syscall audit log (`AUDIT_LOG`).
-- **Benchmarks (`v1.4`)** — Reproducible pure-Python suite (`bench/run_bench.py`) measuring token estimates, byte savings, and latency.
-
-## Requirements
-
-- Python 3.10+ (tested on Android Termux Python 3.14 aarch64)
-- **Zero external dependencies** (standard library only)
-
-## Quickstart
+Use `--profile core` when connecting MCP clients (such as [`sam-agent`](https://github.com/ipulee/sam-agent) or Claude) so the model only sees **18 focused, production-oriented tools** instead of experimental modules:
 
 ```bash
-# Check version
-python3 -m syn --version
-
-# List allowed synthetic syscalls
-python3 -m syn --list
-
-# Run a single syscall
-python3 -m syn --call '{"name":"FS_LIST","args":{}}'
-
-# Start interactive JSON-line REPL (type `quit` to exit)
-python3 -m syn
-
-# Run as an MCP stdio server (Claude / Antigravity / MCP clients)
-python3 -m syn --mcp
+python3 -m syn --mcp --profile core --db data/syn.db
 ```
 
-### Connecting to Claude / Antigravity (MCP)
+### Core Tool Groups (18 syscalls)
+- **Virtual Workspace (`SynFS`):** `FS_READ`, `FS_WRITE`, `FS_DELETE`, `FS_LIST`
+- **Shadow Transactions:** `SYS_FORK`, `SYS_COMMIT`, `SYS_ROLLBACK`
+- **AST Symbol Query:** `MEM_QUERY` (returns class parent, parameter names, line spans, and first docstring line)
+- **Safe Project Bridge:** `BRIDGE_IMPORT`, `BRIDGE_DIFF`, `BRIDGE_EXPORT` (skips `.env`/keys, blocks deferred-execution files like `.git/hooks/*`, `.github/workflows/*`, `.bashrc`, `.vscode/tasks.json`, `.mcp.json`, and requires `approve=true`)
+- **Guard & Audit Firewall:** `GUARD_SANITIZE`, `GUARD_SCAN` (detects injection, exfil, and leaked API key patterns), `AUDIT_LOG`, `IMMUNE_STATUS`
+- **0-Token Workflows:** `AUTOMATA_REGISTER`, `AUTOMATA_RUN`, `AUTOMATA_LIST`
 
-Add this to your client's MCP server configuration:
+### Experimental Modules (`--profile all`, default for dev/tests)
+Kept for research and backwards compatibility, **not recommended for daily agent context**:
+`CAS-FS` (`syn/cas.py`), `BranchManager` (`syn/branch.py`), `MicroVM` & `MicroVerifier` (`syn/vm.py`, `syn/verifier.py`), 32-byte binary `IPC` (`syn/ipc.py`), `EpigeneticGenome` (`syn/genome.py`), `ReplayEngine` (`syn/replay.py`), 10k-bit `HDCMemory` (`syn/hdc.py`), `ContinuationQueue` (`syn/queue.py`), and `ANSI` grid parser (`syn/ansi.py`).
 
-```json
-{
-  "mcpServers": {
-    "syn-os": {
-      "command": "python3",
-      "args": ["-m", "syn", "--mcp"]
-    }
-  }
-}
+## What `syn-os` Does NOT Do (Honest Limitations)
+- It is **not** a kernel/VM-level isolation boundary like Firecracker or Docker; it only constrains tools exposed through `SynKernel`.
+- `MEM_QUERY` currently parses **Python source via `ast`** only (not JS/TS/Rust/Go).
+- `MicroVM` executes a small custom opcode set, not arbitrary Python programs.
+- `GUARD_SCAN` uses regex heuristics — it reduces risk but cannot guarantee 100% prompt-injection immunity.
+- Current benchmark numbers come from a **synthetic 20-file Python workspace** using a `ceil(len(text)/4)` offline token estimate, not real provider billing logs yet.
+
+## Offline Benchmark (Android Termux, Python 3.14)
+```text
+MEM_QUERY  :   49 tok vs 1450 tok (hemat 96.62%, 23.164 ms)
+CAS_SEARCH :   87 tok vs 1450 tok (hemat 94.0%, 1.358 ms)
+AUTOMATA   : 10 runs | 0 LLM token | avg 0.421 ms/run
+BINARY IPC :   32 B   vs  125 B   (hemat 74.4%)
 ```
 
-### Python API Example
-
-```python
-from syn.kernel import SynKernel
-
-kernel = SynKernel({
-    "/src/user.py": "class User:\n    def login(self):\n        return True\n"
-})
-
-# Structured symbol lookup instead of grep
-print(kernel.syscall("MEM_QUERY", {"type": "class", "name": "User"}).to_dict())
-
-# Shell execution is blocked and tracked by the immune system
-print(kernel.syscall("BASH", {"cmd": "ls -la"}).to_dict())
-```
-
-## Running Tests
-
+## Quickstart & Tests
 ```bash
+python3 -m syn --profile core --list
 python3 -m unittest discover -s tests
-```
-
-## Running Benchmarks
-
-```bash
 python3 bench/run_bench.py
 ```
+
+## License
+MIT — see `LICENSE`.
