@@ -6,6 +6,7 @@ per token) so the benchmark runs anywhere with zero external dependencies.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -18,6 +19,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+import syn
 from syn.ipc import encode_frame
 from syn.kernel import SynKernel
 
@@ -159,7 +161,7 @@ def _print_report(metrics: dict[str, Any]) -> None:
     au = metrics["automata"]
     ip = metrics["binary_ipc"]
 
-    print("=== syn-os v1.4.0 Benchmark Report ===")
+    print(f"=== syn-os v{syn.__version__} Benchmark Report (synthetic) ===")
     print(
         f"MEM_QUERY  : {mq['synos_tokens_est']:>4} tok vs {mq['baseline_tokens_est']:>4} tok "
         f"(hemat {mq['savings_pct']}%, {mq['latency_ms']} ms)"
@@ -177,5 +179,121 @@ def _print_report(metrics: dict[str, Any]) -> None:
     )
 
 
+def run_real_benchmark(
+    target_dir: str | Path,
+    *,
+    class_name: str | None = None,
+    fn_name: str | None = None,
+    query_file: str | None = None,
+    sieve_chars: int = 3000,
+) -> dict[str, Any]:
+    """Benchmark MEM_QUERY on a real local Python directory (core profile)."""
+    target = Path(target_dir).expanduser().resolve()
+    kernel = SynKernel(tool_profile="core")
+
+    t_imp = time.perf_counter()
+    imp = kernel.syscall("BRIDGE_IMPORT", {"root_dir": str(target)})
+    import_ms = round((time.perf_counter() - t_imp) * 1000.0, 3)
+    if not imp.ok:
+        raise RuntimeError(
+            f"BRIDGE_IMPORT failed: {imp.error.message if imp.error else 'error'}"
+        )
+
+    listed = kernel.syscall("FS_LIST", {"prefix": "/"})
+    py_paths = [p for p in (listed.data or {}).get("files", []) if p.endswith(".py")]
+    baseline_text = "".join(
+        kernel.syscall("FS_READ", {"path": p}).data["content"] for p in py_paths
+    )
+    baseline_tokens = _approx_tokens(baseline_text)
+
+    specs: list[tuple[str, dict[str, Any]]] = []
+    if class_name:
+        specs.append((f"class:{class_name}", {"type": "class", "name": class_name}))
+    if fn_name:
+        specs.append((f"function:{fn_name}", {"type": "function", "name": fn_name}))
+    if query_file:
+        vpath = query_file if query_file.startswith("/") else f"/{query_file}"
+        specs.append((f"file:{vpath}", {"type": "any", "path": vpath}))
+    specs.append(("all_classes", {"type": "class"}))
+
+    cases: list[dict[str, Any]] = []
+    for label, args in specs:
+        t0 = time.perf_counter()
+        res = kernel.syscall("MEM_QUERY", args)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        payload_text = json.dumps(res.to_dict(), ensure_ascii=False)
+        tokens_est = _approx_tokens(payload_text)
+        matches = (res.data or {}).get("matches", []) if res.ok else []
+        cases.append(
+            {
+                "label": label,
+                "ok": res.ok,
+                "match_count": len(matches),
+                "chars": len(payload_text),
+                "tokens_est": tokens_est,
+                "savings_pct": _pct_saved(baseline_tokens, tokens_est),
+                "latency_ms": latency_ms,
+                "exceeds_sieve": len(payload_text) > sieve_chars,
+            }
+        )
+
+    return {
+        "version": syn.__version__,
+        "target": str(target),
+        "imported_count": int(imp.data.get("imported_count", 0)),
+        "skipped_count": int(imp.data.get("skipped_count", 0)),
+        "py_files": len(py_paths),
+        "import_ms": import_ms,
+        "baseline_chars": len(baseline_text),
+        "baseline_tokens_est": baseline_tokens,
+        "sieve_chars": sieve_chars,
+        "cases": cases,
+    }
+
+
+def _print_real_report(metrics: dict[str, Any]) -> None:
+    print(f"=== syn-os v{metrics['version']} Real MEM_QUERY Benchmark ===")
+    print(
+        f"Target     : {metrics['target']} "
+        f"({metrics['py_files']} .py files, {metrics['skipped_count']} skipped)"
+    )
+    print(f"Import     : {metrics['import_ms']} ms (BRIDGE_IMPORT)")
+    print(
+        f"Baseline   : {metrics['baseline_tokens_est']} tok est "
+        f"({metrics['baseline_chars']} chars full .py dump)"
+    )
+    for c in metrics["cases"]:
+        sieve = f" [> {metrics['sieve_chars']}c sieve]" if c["exceeds_sieve"] else ""
+        status = "OK" if c["ok"] else "ERR"
+        print(
+            f"{c['label']:<28} {status} | {c['match_count']:>3} match | "
+            f"{c['tokens_est']:>5} tok ({c['chars']:>5} c, hemat {c['savings_pct']:>6}%) | "
+            f"{c['latency_ms']} ms{sieve}"
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="syn-os offline benchmark suite.")
+    parser.add_argument("--target", default=None, help="Run real MEM_QUERY benchmark on folder.")
+    parser.add_argument("--class", dest="class_name", default=None, help="Class name to query.")
+    parser.add_argument("--fn", dest="fn_name", default=None, help="Function/method name to query.")
+    parser.add_argument("--file", dest="query_file", default=None, help="Virtual .py path to inspect.")
+    parser.add_argument("--sieve-chars", type=int, default=3000, help="Output Sieve char limit.")
+    args = parser.parse_args(argv)
+    if args.target:
+        _print_real_report(
+            run_real_benchmark(
+                args.target,
+                class_name=args.class_name,
+                fn_name=args.fn_name,
+                query_file=args.query_file,
+                sieve_chars=args.sieve_chars,
+            )
+        )
+    else:
+        _print_report(run_benchmarks())
+    return 0
+
+
 if __name__ == "__main__":
-    _print_report(run_benchmarks())
+    raise SystemExit(main())
