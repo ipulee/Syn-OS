@@ -1,0 +1,224 @@
+"""SynKernel: Zero-Bash syscall dispatcher and Ring 0/3 boundary."""
+
+from __future__ import annotations
+
+import ast
+from typing import Any, Callable
+
+from syn.fork import ForkError, ShadowFrameManager
+from syn.fs import (
+    InvalidPathError,
+    SynFS,
+    VirtualFileNotFoundError,
+    normalize_virtual_path,
+)
+from syn.types import (
+    ErrorCode,
+    SyscallRequest,
+    SyscallResponse,
+)
+
+SyscallHandler = Callable[[dict[str, Any]], Any]
+
+
+class SynKernel:
+    """Micro-kernel mediating all structured agent syscalls.
+
+    Agents (Ring 3) cannot touch SynFS, ShadowFrameManager, or the host disk
+    directly. Every operation passes through `syscall(...)`.
+    """
+
+    def __init__(self, initial_files: dict[str, str] | None = None) -> None:
+        self.__fs = SynFS(initial_files=initial_files)
+        self.__forks = ShadowFrameManager()
+        self.__handlers: dict[str, SyscallHandler] = {
+            "FS_WRITE": self._handle_fs_write,
+            "FS_READ": self._handle_fs_read,
+            "FS_DELETE": self._handle_fs_delete,
+            "FS_LIST": self._handle_fs_list,
+            "SYS_FORK": self._handle_sys_fork,
+            "SYS_COMMIT": self._handle_sys_commit,
+            "SYS_ROLLBACK": self._handle_sys_rollback,
+            "MEM_QUERY": self._handle_mem_query,
+        }
+
+    def list_syscalls(self) -> list[str]:
+        """Return the sorted allow-list of supported synthetic syscalls."""
+        return sorted(self.__handlers.keys())
+
+    def syscall(
+        self,
+        request: SyscallRequest | dict[str, Any] | str,
+        args: dict[str, Any] | None = None,
+    ) -> SyscallResponse:
+        """Execute a typed synthetic syscall and return a structured response."""
+        try:
+            typed_req = self._coerce_request(request, args)
+        except ValueError as exc:
+            return SyscallResponse.failure(
+                request_id="invalid",
+                code=ErrorCode.INVALID_ARGS,
+                message=str(exc),
+            )
+
+        handler = self.__handlers.get(typed_req.name)
+        if handler is None:
+            return SyscallResponse.failure(
+                request_id=typed_req.request_id,
+                code=ErrorCode.UNKNOWN_SYSCALL,
+                message=f"Unknown or disallowed syscall: {typed_req.name}",
+                details={"allowed": self.list_syscalls()},
+            )
+
+        try:
+            data = handler(typed_req.args)
+            return SyscallResponse.success(typed_req.request_id, data=data)
+        except InvalidPathError as exc:
+            return SyscallResponse.failure(
+                typed_req.request_id, ErrorCode.INVALID_PATH, str(exc)
+            )
+        except VirtualFileNotFoundError as exc:
+            return SyscallResponse.failure(
+                typed_req.request_id, ErrorCode.NOT_FOUND, str(exc)
+            )
+        except ForkError as exc:
+            return SyscallResponse.failure(
+                typed_req.request_id, ErrorCode.FORK_ERROR, str(exc)
+            )
+        except SyntaxError as exc:
+            return SyscallResponse.failure(
+                typed_req.request_id,
+                ErrorCode.SYNTAX_ERROR,
+                f"Failed to parse Python source: {exc.msg}",
+                details={"line": exc.lineno},
+            )
+        except ValueError as exc:
+            return SyscallResponse.failure(
+                typed_req.request_id, ErrorCode.INVALID_ARGS, str(exc)
+            )
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            return SyscallResponse.failure(
+                typed_req.request_id,
+                ErrorCode.INTERNAL_ERROR,
+                f"Kernel error: {type(exc).__name__}",
+            )
+
+    @staticmethod
+    def _coerce_request(
+        request: SyscallRequest | dict[str, Any] | str,
+        args: dict[str, Any] | None,
+    ) -> SyscallRequest:
+        if isinstance(request, SyscallRequest):
+            if args is not None:
+                raise ValueError("Do not pass 'args' separately with SyscallRequest.")
+            return request
+        if isinstance(request, dict):
+            if args is not None:
+                raise ValueError("Do not pass 'args' separately with dict payload.")
+            return SyscallRequest.from_dict(request)
+        if isinstance(request, str):
+            return SyscallRequest.from_dict({"name": request, "args": args or {}})
+        raise ValueError("Syscall request must be SyscallRequest, dict, or str.")
+
+    def _handle_fs_write(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = args.get("path")
+        content = args.get("content")
+        if not isinstance(path, str):
+            raise ValueError("FS_WRITE requires string 'path'.")
+        if not isinstance(content, str):
+            raise ValueError("FS_WRITE requires string 'content'.")
+        return self.__fs.write(path, content)
+
+    def _handle_fs_read(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = args.get("path")
+        if not isinstance(path, str):
+            raise ValueError("FS_READ requires string 'path'.")
+        normalized = normalize_virtual_path(path)
+        return {"path": normalized, "content": self.__fs.read(normalized)}
+
+    def _handle_fs_delete(self, args: dict[str, Any]) -> dict[str, Any]:
+        path = args.get("path")
+        if not isinstance(path, str):
+            raise ValueError("FS_DELETE requires string 'path'.")
+        return self.__fs.delete(path)
+
+    def _handle_fs_list(self, args: dict[str, Any]) -> dict[str, Any]:
+        prefix = args.get("prefix", "/")
+        if not isinstance(prefix, str):
+            raise ValueError("FS_LIST 'prefix' must be a string.")
+        return {"files": self.__fs.list_files(prefix)}
+
+    def _handle_sys_fork(self, args: dict[str, Any]) -> dict[str, Any]:
+        label = args.get("label", "shadow")
+        frame = self.__forks.fork(self.__fs, label=label)
+        return {
+            "frame_id": frame.frame_id,
+            "label": frame.label,
+            "depth": self.__forks.depth,
+        }
+
+    def _handle_sys_commit(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        frame = self.__forks.commit()
+        return {
+            "frame_id": frame.frame_id,
+            "label": frame.label,
+            "depth": self.__forks.depth,
+        }
+
+    def _handle_sys_rollback(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        frame = self.__forks.rollback(self.__fs)
+        return {
+            "frame_id": frame.frame_id,
+            "label": frame.label,
+            "depth": self.__forks.depth,
+        }
+
+    def _handle_mem_query(self, args: dict[str, Any]) -> dict[str, Any]:
+        symbol_type = args.get("type", "any")
+        if symbol_type not in {"any", "class", "function"}:
+            raise ValueError("MEM_QUERY 'type' must be 'any', 'class', or 'function'.")
+
+        target_name = args.get("name")
+        if target_name is not None and not isinstance(target_name, str):
+            raise ValueError("MEM_QUERY 'name' must be a string or None.")
+
+        target_path = args.get("path")
+        if target_path is not None:
+            if not isinstance(target_path, str):
+                raise ValueError("MEM_QUERY 'path' must be a string or None.")
+            paths = [normalize_virtual_path(target_path)]
+        else:
+            paths = [p for p in self.__fs.list_files("/") if p.endswith(".py")]
+
+        matches: list[dict[str, Any]] = []
+        for path in paths:
+            source = self.__fs.read(path)
+            tree = ast.parse(source, filename=path)
+            for node in ast.walk(tree):
+                kind: str | None = None
+                if isinstance(node, ast.ClassDef):
+                    kind = "class"
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    kind = "function"
+
+                if kind is None:
+                    continue
+                if symbol_type != "any" and kind != symbol_type:
+                    continue
+                if target_name is not None and node.name != target_name:
+                    continue
+
+                matches.append(
+                    {
+                        "path": path,
+                        "type": kind,
+                        "name": node.name,
+                        "line": node.lineno,
+                        "end_line": getattr(node, "end_lineno", node.lineno),
+                    }
+                )
+
+        matches.sort(key=lambda item: (item["path"], item["line"], item["name"]))
+        return {"matches": matches}
