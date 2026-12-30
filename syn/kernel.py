@@ -6,6 +6,7 @@ import ast
 from typing import Any, Callable
 
 from syn.automata import AutomataEngine, AutomataError
+from syn.hdc import HDCMemory
 from syn.branch import BranchManager
 from syn.cas import CASFS
 from syn.fork import ForkError, ShadowFrameManager
@@ -50,6 +51,7 @@ class SynKernel:
         self.__genome = EpigeneticGenome()
         self.__replay = ReplayEngine()
         self.__automata = AutomataEngine()
+        self.__hdc = HDCMemory()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -79,6 +81,10 @@ class SynKernel:
             "AUTOMATA_REGISTER": self._handle_automata_register,
             "AUTOMATA_RUN": self._handle_automata_run,
             "AUTOMATA_LIST": self._handle_automata_list,
+            "HDC_BIND": self._handle_hdc_bind,
+            "HDC_BUNDLE": self._handle_hdc_bundle,
+            "HDC_QUERY": self._handle_hdc_query,
+            "HDC_STATS": self._handle_hdc_stats,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -394,3 +400,27 @@ class SynKernel:
     def _handle_automata_list(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
         return {"automata": self.__automata.list_automata()}
+
+    def _handle_hdc_bind(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__hdc.bind_labels(
+            label_a=str(args.get("a", "")),
+            label_b=str(args.get("b", "")),
+            store_as=args.get("store_as"),
+        )
+
+    def _handle_hdc_bundle(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__hdc.bundle_labels(
+            labels=args.get("labels", []),
+            store_as=args.get("store_as"),
+        )
+
+    def _handle_hdc_query(self, args: dict[str, Any]) -> dict[str, Any]:
+        matches = self.__hdc.query_similar(
+            label=str(args.get("label", "")),
+            top_k=int(args.get("top_k", 5)),
+        )
+        return {"matches": matches}
+
+    def _handle_hdc_stats(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__hdc.stats()
