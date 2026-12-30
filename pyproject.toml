@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "syn-os"
+version = "2.0.0"
+description = "Zero-dependency, pure-Python Zero-Bash micro-kernel and MCP runtime for AI agents."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+authors = [{ name = "ipulee" }]
+keywords = ["ai-agents", "mcp", "sandbox", "zero-bash", "termux", "micro-kernel"]
+
+[project.scripts]
+syn-os = "syn.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["syn*"]
