@@ -58,7 +58,12 @@ class WorkspaceBridge:
             return True
         return False
 
-    def import_dir(self, root_dir: str, fs: SynFS) -> dict[str, Any]:
+    def import_dir(
+        self,
+        root_dir: str,
+        fs: SynFS,
+        max_preview: int = 20,
+    ) -> dict[str, Any]:
         """Import allowed UTF-8 text files from `root_dir` into SynFS."""
         if not isinstance(root_dir, str) or not root_dir.strip():
             raise ValueError("BRIDGE_IMPORT requires a non-empty 'root_dir'.")
@@ -101,14 +106,17 @@ class WorkspaceBridge:
             baseline[vpath] = content
             imported.append(vpath)
 
+        limit = max(0, int(max_preview))
         self._root = root
         self._baseline = copy.deepcopy(baseline)
         return {
             "root": str(root),
             "imported_count": len(imported),
             "skipped_count": len(skipped),
-            "imported": imported,
-            "skipped": skipped,
+            "imported": imported[:limit],
+            "skipped": skipped[:limit],
+            "imported_truncated": len(imported) > limit,
+            "skipped_truncated": len(skipped) > limit,
         }
 
     def diff(self, fs: SynFS) -> dict[str, Any]:

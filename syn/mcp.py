@@ -290,10 +290,16 @@ class MCPServer:
             return None
 
         if method == "initialize":
+            # Return protocol handshake expected by sam-agent.
+            if not isinstance(params, dict):
+                params = {}
+            requested_version = params.get("protocolVersion")
             return self._result_response(
                 msg_id,
                 {
-                    "protocolVersion": MCP_PROTOCOL_VERSION,
+                    "protocolVersion": requested_version
+                    if isinstance(requested_version, str) and requested_version.strip()
+                    else MCP_PROTOCOL_VERSION,
                     "capabilities": {"tools": {}},
                     "serverInfo": {
                         "name": "syn-os",
@@ -319,17 +325,18 @@ class MCPServer:
                 },
             )
 
-        if method == "tools/list":
+        if method in {"tools/list", "list_tools"}:
             return self._result_response(
                 msg_id,
                 {"tools": build_tool_list(self.kernel)},
             )
 
-        if method == "tools/call":
+        if method in {"tools/call", "call_tool"}:
             if not isinstance(params, dict):
                 return self._error_response(msg_id, -32602, "Invalid params")
-            tool_name = params.get("name")
-            arguments = params.get("arguments", {})
+            # Support both standard MCP params and flat arguments if any client varies.
+            tool_name = params.get("name") or params.get("tool")
+            arguments = params.get("arguments") or params.get("args") or {}
             if not isinstance(tool_name, str) or not tool_name.strip():
                 return self._error_response(msg_id, -32602, "Missing tool name")
             if not isinstance(arguments, dict):

@@ -106,6 +106,19 @@ class TestWorkspaceBridge(unittest.TestCase):
                         bridge.export(fs, approve=True)
                     fs.delete(dpath)
 
+    def test_import_caps_preview_lists_to_save_tokens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for idx in range(5):
+                (root / f"f{idx}.py").write_text(f"x={idx}\n", encoding="utf-8")
+
+            fs = SynFS()
+            bridge = WorkspaceBridge()
+            res = bridge.import_dir(str(root), fs, max_preview=2)
+            self.assertEqual(res["imported_count"], 5)
+            self.assertEqual(len(res["imported"]), 2)
+            self.assertTrue(res["imported_truncated"])
+
 
 if __name__ == "__main__":
     unittest.main()
