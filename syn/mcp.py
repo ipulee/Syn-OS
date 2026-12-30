@@ -54,6 +54,9 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
     "QUEUE_TICK": "Execute a single queued atomic task.",
     "QUEUE_STATUS": "Inspect pending and completed queue tasks.",
     "ANSI_PARSE": "Parse an ANSI text buffer into 2D button/field coordinates.",
+    "BRIDGE_IMPORT": "Import allowed text files from a project folder into SynFS (skips secrets).",
+    "BRIDGE_DIFF": "Show unified diffs between imported baseline and current SynFS.",
+    "BRIDGE_EXPORT": "Export approved SynFS changes back to disk (requires approve=true).",
 }
 
 
@@ -76,10 +79,13 @@ _READ_ONLY_TOOLS = frozenset(
         "HDC_STATS",
         "QUEUE_STATUS",
         "ANSI_PARSE",
+        "BRIDGE_DIFF",
     }
 )
 
-_DESTRUCTIVE_TOOLS = frozenset({"FS_DELETE", "BRANCH_PRUNE", "SYS_ROLLBACK"})
+_DESTRUCTIVE_TOOLS = frozenset(
+    {"FS_DELETE", "BRANCH_PRUNE", "SYS_ROLLBACK", "BRIDGE_EXPORT"}
+)
 
 
 def _schema(
@@ -219,6 +225,9 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "QUEUE_TICK": _schema(),
     "QUEUE_STATUS": _schema(),
     "ANSI_PARSE": _schema({"buffer": {"type": "string"}}, ["buffer"]),
+    "BRIDGE_IMPORT": _schema({"root_dir": {"type": "string"}}, ["root_dir"]),
+    "BRIDGE_DIFF": _schema(),
+    "BRIDGE_EXPORT": _schema({"approve": {"type": "boolean"}}, ["approve"]),
 }
 
 
