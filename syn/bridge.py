@@ -16,10 +16,22 @@ from typing import Any
 from syn.fs import SynFS
 
 _IGNORED_DIRS = frozenset(
-    {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache"}
+    {
+        ".git",
+        "__pycache__",
+        "node_modules",
+        ".venv",
+        "venv",
+        ".mypy_cache",
+        "data",
+        "backups",
+        "exports",
+    }
 )
 _SENSITIVE_NAMES = frozenset({".env", "id_rsa", "id_ed25519", "credentials.json"})
-_SENSITIVE_SUFFIXES = frozenset({".pem", ".key", ".p12", ".pfx", ".pyc"})
+_SENSITIVE_SUFFIXES = frozenset(
+    {".pem", ".key", ".p12", ".pfx", ".pyc", ".db", ".db-wal", ".db-shm", ".sqlite"}
+)
 _DEFERRED_EXEC_NAMES = frozenset(
     {".bashrc", ".bash_profile", ".profile", ".zshrc", ".mcp.json"}
 )

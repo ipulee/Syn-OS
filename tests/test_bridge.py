@@ -119,6 +119,29 @@ class TestWorkspaceBridge(unittest.TestCase):
             self.assertEqual(len(res["imported"]), 2)
             self.assertTrue(res["imported_truncated"])
 
+    def test_import_skips_runtime_dirs_and_sqlite_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("ok = True\n", encoding="utf-8")
+            (root / "data").mkdir()
+            (root / "data" / "app.log").write_text("log line\n", encoding="utf-8")
+            (root / "backups").mkdir()
+            (root / "backups" / "snap.txt").write_text("bak\n", encoding="utf-8")
+            (root / "local.db").write_text("fake-sqlite\n", encoding="utf-8")
+            (root / "local.db-wal").write_text("fake-wal\n", encoding="utf-8")
+
+            fs = SynFS()
+            bridge = WorkspaceBridge()
+            res = bridge.import_dir(str(root), fs)
+
+            self.assertEqual(res["imported"], ["/app.py"])
+            self.assertIn("data/app.log", res["skipped"])
+            self.assertIn("backups/snap.txt", res["skipped"])
+            self.assertIn("local.db", res["skipped"])
+            self.assertIn("local.db-wal", res["skipped"])
+            self.assertFalse(fs.exists("/data/app.log"))
+            self.assertFalse(fs.exists("/local.db"))
+
 
 if __name__ == "__main__":
     unittest.main()
