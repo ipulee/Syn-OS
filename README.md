@@ -26,16 +26,27 @@ Kept for research and backwards compatibility, **not recommended for daily agent
 
 ## What `syn-os` Does NOT Do (Honest Limitations)
 - It is **not** a kernel/VM-level isolation boundary like Firecracker or Docker; it only constrains tools exposed through `SynKernel`.
-- `MEM_QUERY` currently parses **Python source via `ast`** only (not JS/TS/Rust/Go).
+- `MEM_QUERY` currently parses **Python source via `ast`** only (not JS/TS/Rust/Go), and re-parses AST on every call (no AST cache yet — ~1.09 s across 65 files on Termux).
+- Broad unfiltered `MEM_QUERY` calls (`all_classes` or large files with 40+ symbols) exceed a 3,000-character MCP Output Sieve unless narrowed by `name` or `path`.
 - `MicroVM` executes a small custom opcode set, not arbitrary Python programs.
 - `GUARD_SCAN` uses regex heuristics — it reduces risk but cannot guarantee 100% prompt-injection immunity.
-- Current benchmark numbers come from a **synthetic 20-file Python workspace** using a `ceil(len(text)/4)` offline token estimate, not real provider billing logs yet.
+- Token numbers below use a transparent offline estimate (`ceil(len(text)/4)`), not real provider billing logs.
 
-## Offline Benchmark (Android Termux, Python 3.14)
+## Real-World Benchmark (Android Termux, Python 3.14.11)
+Measured against a real 65-file Python package (`sam-agent/sam`, 505,996 chars / ~126,499 tokens full dump):
 ```text
-MEM_QUERY  :   49 tok vs 1450 tok (hemat 96.62%, 23.164 ms)
-CAS_SEARCH :   87 tok vs 1450 tok (hemat 94.0%, 1.358 ms)
-AUTOMATA   : 10 runs | 0 LLM token | avg 0.421 ms/run
+BRIDGE_IMPORT               : 151.021 ms (65 .py files, 65 skipped)
+class:ICMStore              :    1 match |   76 tok (  303 c, hemat 99.94%) | 1089.946 ms
+function:retrieve_subgraph  :    1 match |   88 tok (  349 c, hemat 99.93%) | 1093.224 ms
+file:/memory/icm_store.py   :   43 match | 2383 tok ( 9531 c, hemat 98.12%) |   99.082 ms [> 3000c sieve]
+all_classes                 :   71 match | 3385 tok (13537 c, hemat 97.32%) | 1051.354 ms [> 3000c sieve]
+```
+
+Synthetic suite (`python3 bench/run_bench.py`):
+```text
+MEM_QUERY  :   56 tok vs 1450 tok (hemat 96.14%, 13.648 ms)
+CAS_SEARCH :   87 tok vs 1450 tok (hemat 94.0%, 1.103 ms)
+AUTOMATA   : 10 runs | 0 LLM token | avg 0.324 ms/run
 BINARY IPC :   32 B   vs  125 B   (hemat 74.4%)
 ```
 
