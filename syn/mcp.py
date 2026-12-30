@@ -57,6 +57,9 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
     "BRIDGE_IMPORT": "Import allowed text files from a project folder into SynFS (skips secrets).",
     "BRIDGE_DIFF": "Show unified diffs between imported baseline and current SynFS.",
     "BRIDGE_EXPORT": "Export approved SynFS changes back to disk (requires approve=true).",
+    "GUARD_SANITIZE": "Strip hidden ANSI escapes and invisible Unicode override chars.",
+    "GUARD_SCAN": "Scan untrusted text for prompt-injection and exfiltration patterns.",
+    "AUDIT_LOG": "Inspect recent append-only SQLite syscall audit records.",
 }
 
 
@@ -80,6 +83,9 @@ _READ_ONLY_TOOLS = frozenset(
         "QUEUE_STATUS",
         "ANSI_PARSE",
         "BRIDGE_DIFF",
+        "GUARD_SANITIZE",
+        "GUARD_SCAN",
+        "AUDIT_LOG",
     }
 )
 
@@ -228,6 +234,9 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "BRIDGE_IMPORT": _schema({"root_dir": {"type": "string"}}, ["root_dir"]),
     "BRIDGE_DIFF": _schema(),
     "BRIDGE_EXPORT": _schema({"approve": {"type": "boolean"}}, ["approve"]),
+    "GUARD_SANITIZE": _schema({"text": {"type": "string"}}, ["text"]),
+    "GUARD_SCAN": _schema({"text": {"type": "string"}}, ["text"]),
+    "AUDIT_LOG": _schema({"limit": {"type": "integer", "default": 20}}),
 }
 
 
