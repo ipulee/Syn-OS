@@ -8,6 +8,8 @@ from typing import Any, Callable
 from syn.branch import BranchManager
 from syn.cas import CASFS
 from syn.fork import ForkError, ShadowFrameManager
+from syn.immune import ImmuneSystem
+from syn.vm import MicroVM, VMError
 from syn.fs import (
     InvalidPathError,
     SynFS,
@@ -39,6 +41,8 @@ class SynKernel:
         self.__forks = ShadowFrameManager()
         self.__cas = CASFS(db_path=cas_db_path)
         self.__branches = BranchManager()
+        self.__vm = MicroVM()
+        self.__immune = ImmuneSystem(threshold=3)
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -57,6 +61,8 @@ class SynKernel:
             "BRANCH_MERGE": self._handle_branch_merge,
             "BRANCH_PRUNE": self._handle_branch_prune,
             "BRANCH_LIST": self._handle_branch_list,
+            "VM_RUN": self._handle_vm_run,
+            "IMMUNE_STATUS": self._handle_immune_status,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -80,6 +86,8 @@ class SynKernel:
 
         handler = self.__handlers.get(typed_req.name)
         if handler is None:
+            if self.__immune.is_suspicious_syscall(typed_req.name):
+                self.__immune.record_event("SHELL_PROBE", typed_req.name)
             return SyscallResponse.failure(
                 request_id=typed_req.request_id,
                 code=ErrorCode.UNKNOWN_SYSCALL,
@@ -87,12 +95,24 @@ class SynKernel:
                 details={"allowed": self.list_syscalls()},
             )
 
+        # Quarantined sessions only get honeypot decoys for *known* syscalls;
+        # unknown/shell-escape probes are always rejected above.
+        if self.__immune.is_quarantined and typed_req.name != "IMMUNE_STATUS":
+            return self.__immune.honeypot_response(
+                typed_req.request_id, typed_req.name
+            )
+
         try:
             data = handler(typed_req.args)
             return SyscallResponse.success(typed_req.request_id, data=data)
         except InvalidPathError as exc:
+            self.__immune.record_event("PATH_TRAVERSAL", typed_req.name)
             return SyscallResponse.failure(
                 typed_req.request_id, ErrorCode.INVALID_PATH, str(exc)
+            )
+        except VMError as exc:
+            return SyscallResponse.failure(
+                typed_req.request_id, ErrorCode.INVALID_ARGS, str(exc)
             )
         except VirtualFileNotFoundError as exc:
             return SyscallResponse.failure(
@@ -296,3 +316,12 @@ class SynKernel:
             "current": self.__branches.current_branch,
             "branches": self.__branches.list_branches(),
         }
+
+    def _handle_vm_run(self, args: dict[str, Any]) -> dict[str, Any]:
+        program = args.get("program", [])
+        variables = args.get("variables")
+        return self.__vm.run(program, variables=variables)
+
+    def _handle_immune_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__immune.status()
