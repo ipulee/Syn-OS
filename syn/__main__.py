@@ -9,6 +9,7 @@ from typing import TextIO
 
 import syn
 from syn.kernel import SynKernel
+from syn.mcp import MCPServer
 from syn.types import ErrorCode, SyscallResponse
 
 
@@ -36,6 +37,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--call",
         default=None,
         help="Execute a single JSON syscall payload and print JSON response.",
+    )
+    parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Run as a pure-Python MCP stdio server (JSON-RPC 2.0).",
     )
     return parser
 
@@ -79,6 +85,9 @@ def run_cli(
     if args.call is not None:
         out.write(_dispatch_json_line(kernel, args.call) + "\n")
         return 0
+
+    if args.mcp:
+        return MCPServer(kernel).serve_stdio(input_stream=inp, output_stream=out)
 
     for raw_line in inp:
         line = raw_line.strip()
