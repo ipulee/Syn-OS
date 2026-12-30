@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 from typing import Any, Callable
 
+from syn.branch import BranchManager
+from syn.cas import CASFS
 from syn.fork import ForkError, ShadowFrameManager
 from syn.fs import (
     InvalidPathError,
@@ -28,9 +30,15 @@ class SynKernel:
     directly. Every operation passes through `syscall(...)`.
     """
 
-    def __init__(self, initial_files: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        initial_files: dict[str, str] | None = None,
+        cas_db_path: str = ":memory:",
+    ) -> None:
         self.__fs = SynFS(initial_files=initial_files)
         self.__forks = ShadowFrameManager()
+        self.__cas = CASFS(db_path=cas_db_path)
+        self.__branches = BranchManager()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -40,6 +48,15 @@ class SynKernel:
             "SYS_COMMIT": self._handle_sys_commit,
             "SYS_ROLLBACK": self._handle_sys_rollback,
             "MEM_QUERY": self._handle_mem_query,
+            "CAS_PUT": self._handle_cas_put,
+            "CAS_GET": self._handle_cas_get,
+            "CAS_SEARCH": self._handle_cas_search,
+            "CAS_HISTORY": self._handle_cas_history,
+            "BRANCH_CREATE": self._handle_branch_create,
+            "BRANCH_CHECKOUT": self._handle_branch_checkout,
+            "BRANCH_MERGE": self._handle_branch_merge,
+            "BRANCH_PRUNE": self._handle_branch_prune,
+            "BRANCH_LIST": self._handle_branch_list,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -222,3 +239,60 @@ class SynKernel:
 
         matches.sort(key=lambda item: (item["path"], item["line"], item["name"]))
         return {"matches": matches}
+
+    def _handle_cas_put(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__cas.put(
+            intent=args.get("intent", ""),
+            content=args.get("content"),
+            tags=args.get("tags"),
+            branch=args.get("branch", self.__branches.current_branch),
+            inode_id=args.get("inode_id"),
+        )
+
+    def _handle_cas_get(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__cas.get(
+            rev_id=args.get("rev_id"),
+            inode_id=args.get("inode_id"),
+            branch=args.get("branch", self.__branches.current_branch),
+        )
+
+    def _handle_cas_search(self, args: dict[str, Any]) -> dict[str, Any]:
+        matches = self.__cas.search(
+            query=args.get("query", ""),
+            branch=args.get("branch", self.__branches.current_branch),
+        )
+        return {"matches": matches}
+
+    def _handle_cas_history(self, args: dict[str, Any]) -> dict[str, Any]:
+        revisions = self.__cas.history(
+            inode_id=args.get("inode_id", ""),
+            branch=args.get("branch"),
+        )
+        return {"revisions": revisions}
+
+    def _handle_branch_create(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__branches.create_branch(
+            name=args.get("name", ""),
+            fs=self.__fs,
+            from_branch=args.get("from_branch"),
+        )
+
+    def _handle_branch_checkout(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__branches.checkout(name=args.get("name", ""), fs=self.__fs)
+
+    def _handle_branch_merge(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__branches.merge(
+            source_branch=args.get("source", ""),
+            target_branch=args.get("target", "main"),
+            fs=self.__fs,
+        )
+
+    def _handle_branch_prune(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__branches.prune(name=args.get("name", ""))
+
+    def _handle_branch_list(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return {
+            "current": self.__branches.current_branch,
+            "branches": self.__branches.list_branches(),
+        }
