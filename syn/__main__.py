@@ -43,6 +43,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run as a pure-Python MCP stdio server (JSON-RPC 2.0).",
     )
+    parser.add_argument(
+        "--profile",
+        choices=("all", "core"),
+        default="all",
+        help="Expose all syscalls ('all') or only the 18 focused core syscalls ('core').",
+    )
     return parser
 
 
@@ -76,7 +82,7 @@ def run_cli(
         out.write(f"syn-os {syn.__version__}\n")
         return 0
 
-    kernel = SynKernel(cas_db_path=args.db)
+    kernel = SynKernel(cas_db_path=args.db, tool_profile=args.profile)
 
     if args.list:
         out.write(json.dumps({"syscalls": kernel.list_syscalls()}, ensure_ascii=False) + "\n")
