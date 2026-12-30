@@ -34,6 +34,29 @@ from syn.types import (
 
 SyscallHandler = Callable[[dict[str, Any]], Any]
 
+CORE_SYSCALLS: frozenset[str] = frozenset(
+    {
+        "FS_READ",
+        "FS_WRITE",
+        "FS_DELETE",
+        "FS_LIST",
+        "SYS_FORK",
+        "SYS_COMMIT",
+        "SYS_ROLLBACK",
+        "MEM_QUERY",
+        "BRIDGE_IMPORT",
+        "BRIDGE_DIFF",
+        "BRIDGE_EXPORT",
+        "GUARD_SANITIZE",
+        "GUARD_SCAN",
+        "AUDIT_LOG",
+        "IMMUNE_STATUS",
+        "AUTOMATA_REGISTER",
+        "AUTOMATA_RUN",
+        "AUTOMATA_LIST",
+    }
+)
+
 
 class SynKernel:
     """Micro-kernel mediating all structured agent syscalls.
@@ -46,7 +69,11 @@ class SynKernel:
         self,
         initial_files: dict[str, str] | None = None,
         cas_db_path: str = ":memory:",
+        tool_profile: str = "all",
     ) -> None:
+        if tool_profile not in {"all", "core"}:
+            raise ValueError("tool_profile must be 'all' or 'core'.")
+        self.__tool_profile = tool_profile
         self.__fs = SynFS(initial_files=initial_files)
         self.__forks = ShadowFrameManager()
         self.__cas = CASFS(db_path=cas_db_path)
@@ -109,7 +136,10 @@ class SynKernel:
 
     def list_syscalls(self) -> list[str]:
         """Return the sorted allow-list of supported synthetic syscalls."""
-        return sorted(self.__handlers.keys())
+        names = self.__handlers.keys()
+        if self.__tool_profile == "core":
+            names = [name for name in names if name in CORE_SYSCALLS]
+        return sorted(names)
 
     def syscall(
         self,
@@ -126,7 +156,12 @@ class SynKernel:
                 message=str(exc),
             )
 
-        handler = self.__handlers.get(typed_req.name)
+        allowed_now = (
+            typed_req.name in CORE_SYSCALLS
+            if self.__tool_profile == "core"
+            else True
+        )
+        handler = self.__handlers.get(typed_req.name) if allowed_now else None
         if handler is None:
             if self.__immune.is_suspicious_syscall(typed_req.name):
                 self.__immune.record_event("SHELL_PROBE", typed_req.name)
@@ -279,33 +314,47 @@ class SynKernel:
         else:
             paths = [p for p in self.__fs.list_files("/") if p.endswith(".py")]
 
+        def _collect(
+            node: ast.AST,
+            path: str,
+            parent: str | None,
+            out: list[dict[str, Any]],
+        ) -> None:
+            for child in ast.iter_child_nodes(node):
+                kind: str | None = None
+                next_parent = parent
+                if isinstance(child, ast.ClassDef):
+                    kind = "class"
+                    next_parent = child.name
+                elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    kind = "function"
+
+                if kind is not None:
+                    if (symbol_type == "any" or kind == symbol_type) and (
+                        target_name is None or child.name == target_name
+                    ):
+                        doc_raw = ast.get_docstring(child) or ""
+                        doc_first = doc_raw.splitlines()[0].strip() if doc_raw else ""
+                        entry: dict[str, Any] = {
+                            "path": path,
+                            "type": kind,
+                            "name": child.name,
+                            "line": child.lineno,
+                            "end_line": getattr(child, "end_lineno", child.lineno),
+                            "parent": parent,
+                            "doc": doc_first,
+                        }
+                        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            entry["args"] = [arg.arg for arg in child.args.args]
+                        out.append(entry)
+
+                _collect(child, path, next_parent, out)
+
         matches: list[dict[str, Any]] = []
         for path in paths:
             source = self.__fs.read(path)
             tree = ast.parse(source, filename=path)
-            for node in ast.walk(tree):
-                kind: str | None = None
-                if isinstance(node, ast.ClassDef):
-                    kind = "class"
-                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    kind = "function"
-
-                if kind is None:
-                    continue
-                if symbol_type != "any" and kind != symbol_type:
-                    continue
-                if target_name is not None and node.name != target_name:
-                    continue
-
-                matches.append(
-                    {
-                        "path": path,
-                        "type": kind,
-                        "name": node.name,
-                        "line": node.lineno,
-                        "end_line": getattr(node, "end_lineno", node.lineno),
-                    }
-                )
+            _collect(tree, path, None, matches)
 
         matches.sort(key=lambda item: (item["path"], item["line"], item["name"]))
         return {"matches": matches}
