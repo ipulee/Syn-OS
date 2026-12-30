@@ -8,7 +8,10 @@ from typing import Any, Callable
 from syn.branch import BranchManager
 from syn.cas import CASFS
 from syn.fork import ForkError, ShadowFrameManager
+from syn.genome import EpigeneticGenome
 from syn.immune import ImmuneSystem
+from syn.ipc import decode_frame, encode_frame
+from syn.replay import ReplayEngine
 from syn.vm import MicroVM, VMError
 from syn.fs import (
     InvalidPathError,
@@ -43,6 +46,8 @@ class SynKernel:
         self.__branches = BranchManager()
         self.__vm = MicroVM()
         self.__immune = ImmuneSystem(threshold=3)
+        self.__genome = EpigeneticGenome()
+        self.__replay = ReplayEngine()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -63,6 +68,12 @@ class SynKernel:
             "BRANCH_LIST": self._handle_branch_list,
             "VM_RUN": self._handle_vm_run,
             "IMMUNE_STATUS": self._handle_immune_status,
+            "IPC_ENCODE": self._handle_ipc_encode,
+            "IPC_DECODE": self._handle_ipc_decode,
+            "GENOME_FEEDBACK": self._handle_genome_feedback,
+            "GENOME_PROFILE": self._handle_genome_profile,
+            "REPLAY_RECORD": self._handle_replay_record,
+            "REPLAY_RUN": self._handle_replay_run,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -325,3 +336,37 @@ class SynKernel:
     def _handle_immune_status(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
         return self.__immune.status()
+
+    def _handle_ipc_encode(self, args: dict[str, Any]) -> dict[str, Any]:
+        frame = encode_frame(
+            status=int(args.get("status", 0)),
+            intent=int(args.get("intent", 0)),
+            pointer=int(args.get("pointer", 0)),
+            tag=str(args.get("tag", "")),
+        )
+        return {"frame_hex": frame.hex(), "size": len(frame)}
+
+    def _handle_ipc_decode(self, args: dict[str, Any]) -> dict[str, Any]:
+        frame_hex = args.get("frame_hex")
+        if not isinstance(frame_hex, str) or not frame_hex.strip():
+            raise ValueError("IPC_DECODE requires hex string 'frame_hex'.")
+        return decode_frame(bytes.fromhex(frame_hex.strip()))
+
+    def _handle_genome_feedback(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__genome.apply_feedback(str(args.get("event", "")))
+
+    def _handle_genome_profile(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__genome.profile()
+
+    def _handle_replay_record(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__replay.record(
+            event_type=str(args.get("event_type", "")),
+            target=str(args.get("target", "")),
+            outcome=str(args.get("outcome", "ok")),
+        )
+
+    def _handle_replay_run(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.__replay.replay_and_consolidate(
+            min_count=int(args.get("min_count", 2))
+        )
