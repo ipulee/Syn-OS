@@ -1,0 +1,8 @@
+# File lokal bantu kerja Aider (tidak ikut masuk repo)
+AGENTS.md
+plan.md
+cmd.txt
+
+# File sementara Python
+__pycache__/
+*.py[cod]
