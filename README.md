@@ -20,6 +20,8 @@ Instead of forcing AI agents to type fragile 1970s shell/Bash strings, `syn-os` 
 - **Automata Engine (`v0.6`)** — Compiled deterministic 0-token FSM workflows (`AUTOMATA_REGISTER`, `AUTOMATA_RUN`, `AUTOMATA_LIST`) with per-state syscall allowlists and retry budgets.
 - **HDC Binary Memory (`v0.7`)** — 10,000-bit hyperdimensional associative memory (`HDC_BIND`, `HDC_BUNDLE`, `HDC_QUERY`, `HDC_STATS`) using XOR binding and Hamming similarity (~1.25 KB per concept).
 - **Micro-Verifier (`v0.8`)** — Static safety and bounds checker (`VM_VERIFY`) catching division by zero, stack underflow, invalid jumps, undefined vars, and disallowed opcodes before `MicroVM` runs.
+- **Continuation Queue (`v0.9`)** — Pause/resume single-step task execution (`QUEUE_PUSH`, `QUEUE_TICK`, `QUEUE_STATUS`) resilient to mobile OS freezes.
+- **ANSI Spatial Parser (`v0.9`)** — Pure-Python ANSI escape stripper and 2D button/field coordinate extractor (`ANSI_PARSE`) without vision models.
 
 ## Requirements
 
