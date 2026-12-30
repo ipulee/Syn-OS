@@ -231,7 +231,13 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "QUEUE_TICK": _schema(),
     "QUEUE_STATUS": _schema(),
     "ANSI_PARSE": _schema({"buffer": {"type": "string"}}, ["buffer"]),
-    "BRIDGE_IMPORT": _schema({"root_dir": {"type": "string"}}, ["root_dir"]),
+    "BRIDGE_IMPORT": _schema(
+        {
+            "root_dir": {"type": "string"},
+            "max_preview": {"type": "integer", "default": 20},
+        },
+        ["root_dir"],
+    ),
     "BRIDGE_DIFF": _schema(),
     "BRIDGE_EXPORT": _schema({"approve": {"type": "boolean"}}, ["approve"]),
     "GUARD_SANITIZE": _schema({"text": {"type": "string"}}, ["text"]),

@@ -535,7 +535,20 @@ class SynKernel:
         return parse_ansi_grid(args.get("buffer", ""))
 
     def _handle_bridge_import(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.__bridge.import_dir(str(args.get("root_dir", "")), self.__fs)
+        max_preview = args.get("max_preview", 20)
+        if (
+            not isinstance(max_preview, int)
+            or isinstance(max_preview, bool)
+            or max_preview < 0
+        ):
+            raise ValueError(
+                "BRIDGE_IMPORT 'max_preview' must be a non-negative integer."
+            )
+        return self.__bridge.import_dir(
+            str(args.get("root_dir", "")),
+            self.__fs,
+            max_preview=max_preview,
+        )
 
     def _handle_bridge_diff(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
