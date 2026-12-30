@@ -17,6 +17,7 @@ Instead of forcing AI agents to type fragile 1970s shell/Bash strings, `syn-os` 
 - **Epigenetic Genome (`v0.4`)** — Adaptive behavioral trait weights updated by feedback (`undo`, `commit`, `error`, `refactor`).
 - **Hippocampal Replay (`v0.4`)** — Reverse-replay memory pruning and pattern consolidation.
 - **CLI & JSON-line REPL (`v0.5`)** — Run directly with `python3 -m syn`.
+- **Automata Engine (`v0.6`)** — Compiled deterministic 0-token FSM workflows (`AUTOMATA_REGISTER`, `AUTOMATA_RUN`, `AUTOMATA_LIST`) with per-state syscall allowlists and retry budgets.
 
 ## Requirements
 
