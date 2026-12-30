@@ -8,6 +8,7 @@ from typing import Any, Callable
 from syn.ansi import parse_ansi_grid
 from syn.automata import AutomataEngine, AutomataError
 from syn.bridge import WorkspaceBridge
+from syn.guard import AuditLog, sanitize_text, scan_text
 from syn.hdc import HDCMemory
 from syn.queue import ContinuationQueue
 from syn.verifier import MicroVerifier
@@ -59,6 +60,7 @@ class SynKernel:
         self.__verifier = MicroVerifier()
         self.__queue = ContinuationQueue()
         self.__bridge = WorkspaceBridge()
+        self.__audit = AuditLog(db_path=cas_db_path)
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -100,6 +102,9 @@ class SynKernel:
             "BRIDGE_IMPORT": self._handle_bridge_import,
             "BRIDGE_DIFF": self._handle_bridge_diff,
             "BRIDGE_EXPORT": self._handle_bridge_export,
+            "GUARD_SANITIZE": self._handle_guard_sanitize,
+            "GUARD_SCAN": self._handle_guard_scan,
+            "AUDIT_LOG": self._handle_audit_log,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -134,13 +139,21 @@ class SynKernel:
 
         # Quarantined sessions only get honeypot decoys for *known* syscalls;
         # unknown/shell-escape probes are always rejected above.
-        if self.__immune.is_quarantined and typed_req.name != "IMMUNE_STATUS":
-            return self.__immune.honeypot_response(
+        if self.__immune.is_quarantined and typed_req.name not in {
+            "IMMUNE_STATUS",
+            "AUDIT_LOG",
+        }:
+            fake = self.__immune.honeypot_response(
                 typed_req.request_id, typed_req.name
             )
+            self.__audit.record(
+                typed_req.request_id, typed_req.name, True, quarantined=True
+            )
+            return fake
 
         try:
             data = handler(typed_req.args)
+            self.__audit.record(typed_req.request_id, typed_req.name, True)
             return SyscallResponse.success(typed_req.request_id, data=data)
         except InvalidPathError as exc:
             self.__immune.record_event("PATH_TRAVERSAL", typed_req.name)
@@ -482,3 +495,19 @@ class SynKernel:
     def _handle_bridge_export(self, args: dict[str, Any]) -> dict[str, Any]:
         approve = args.get("approve", False)
         return self.__bridge.export(self.__fs, approve=approve is True)
+
+    def _handle_guard_sanitize(self, args: dict[str, Any]) -> dict[str, Any]:
+        return sanitize_text(args.get("text", ""))
+
+    def _handle_guard_scan(self, args: dict[str, Any]) -> dict[str, Any]:
+        result = scan_text(args.get("text", ""))
+        if not result["safe"]:
+            self.__immune.record_event("PROMPT_INJECTION", "GUARD_SCAN")
+        return result
+
+    def _handle_audit_log(self, args: dict[str, Any]) -> dict[str, Any]:
+        limit = int(args.get("limit", 20))
+        return {
+            "total": self.__audit.count(),
+            "events": self.__audit.recent(limit=limit),
+        }
