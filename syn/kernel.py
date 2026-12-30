@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from typing import Any, Callable
 
+from syn.automata import AutomataEngine, AutomataError
 from syn.branch import BranchManager
 from syn.cas import CASFS
 from syn.fork import ForkError, ShadowFrameManager
@@ -48,6 +49,7 @@ class SynKernel:
         self.__immune = ImmuneSystem(threshold=3)
         self.__genome = EpigeneticGenome()
         self.__replay = ReplayEngine()
+        self.__automata = AutomataEngine()
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -74,6 +76,9 @@ class SynKernel:
             "GENOME_PROFILE": self._handle_genome_profile,
             "REPLAY_RECORD": self._handle_replay_record,
             "REPLAY_RUN": self._handle_replay_run,
+            "AUTOMATA_REGISTER": self._handle_automata_register,
+            "AUTOMATA_RUN": self._handle_automata_run,
+            "AUTOMATA_LIST": self._handle_automata_list,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -121,7 +126,7 @@ class SynKernel:
             return SyscallResponse.failure(
                 typed_req.request_id, ErrorCode.INVALID_PATH, str(exc)
             )
-        except VMError as exc:
+        except (VMError, AutomataError) as exc:
             return SyscallResponse.failure(
                 typed_req.request_id, ErrorCode.INVALID_ARGS, str(exc)
             )
@@ -370,3 +375,22 @@ class SynKernel:
         return self.__replay.replay_and_consolidate(
             min_count=int(args.get("min_count", 2))
         )
+
+    def _handle_automata_register(self, args: dict[str, Any]) -> dict[str, Any]:
+        spec = args.get("spec")
+        if not isinstance(spec, dict):
+            raise AutomataError("AUTOMATA_REGISTER requires dict 'spec'.")
+        return self.__automata.register(spec)
+
+    def _handle_automata_run(self, args: dict[str, Any]) -> dict[str, Any]:
+        name = args.get("name", "")
+        return self.__automata.run(
+            name=name,
+            dispatcher=lambda syscall_name, payload: self.syscall(
+                syscall_name, payload
+            ),
+        )
+
+    def _handle_automata_list(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return {"automata": self.__automata.list_automata()}
