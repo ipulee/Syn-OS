@@ -47,7 +47,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--profile",
         choices=("all", "core"),
         default="all",
-        help="Expose all syscalls ('all') or only the 18 focused core syscalls ('core').",
+        help="Expose all syscalls ('all') or only the focused core syscalls ('core').",
     )
     return parser
 
