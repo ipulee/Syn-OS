@@ -26,20 +26,23 @@ Kept for research and backwards compatibility, **not recommended for daily agent
 
 ## What `syn-os` Does NOT Do (Honest Limitations)
 - It is **not** a kernel/VM-level isolation boundary like Firecracker or Docker; it only constrains tools exposed through `SynKernel`.
-- `MEM_QUERY` currently parses **Python source via `ast`** only (not JS/TS/Rust/Go), and re-parses AST on every call (no AST cache yet — ~1.09 s across 65 files on Termux).
-- Broad unfiltered `MEM_QUERY` calls (`all_classes` or large files with 40+ symbols) exceed a 3,000-character MCP Output Sieve unless narrowed by `name` or `path`.
+- `MEM_QUERY` currently parses **Python source via `ast`** only (not JS/TS/Rust/Go); the **first cold parse** across 65 files still takes ~1.12 s on Termux before the per-`sha256` AST cache warms up (~2.7–2.9 ms warm).
+- Broad unfiltered `MEM_QUERY` calls (`all_classes` or 43-symbol files even with `compact=true`) exceed a 3,000-character MCP Output Sieve unless bounded with `limit` (e.g., `compact=true, limit=25`) or narrowed by `name`.
 - `MicroVM` executes a small custom opcode set, not arbitrary Python programs.
 - `GUARD_SCAN` uses regex heuristics — it reduces risk but cannot guarantee 100% prompt-injection immunity.
 - Token numbers below use a transparent offline estimate (`ceil(len(text)/4)`), not real provider billing logs.
 
 ## Real-World Benchmark (Android Termux, Python 3.14.11)
-Measured against a real 65-file Python package (`sam-agent/sam`, 505,996 chars / ~126,499 tokens full dump):
+Measured against a real 65-file Python package (`sam-agent/sam`, 506,023 chars / ~126,506 tokens full dump):
 ```text
-BRIDGE_IMPORT               : 151.021 ms (65 .py files, 65 skipped)
-class:ICMStore              :    1 match |   76 tok (  303 c, hemat 99.94%) | 1089.946 ms
-function:retrieve_subgraph  :    1 match |   88 tok (  349 c, hemat 99.93%) | 1093.224 ms
-file:/memory/icm_store.py   :   43 match | 2383 tok ( 9531 c, hemat 98.12%) |   99.082 ms [> 3000c sieve]
-all_classes                 :   71 match | 3385 tok (13537 c, hemat 97.32%) | 1051.354 ms [> 3000c sieve]
+BRIDGE_IMPORT               : 118.241 ms (65 .py files, 65 skipped)
+class:ICMStore(cold)        :    1 match |   86 tok (  343 c, hemat 99.93%) | 1120.708 ms
+class:ICMStore(warm)        :    1 match |   86 tok (  343 c, hemat 99.93%) |    2.871 ms
+fn:retrieve_subgraph(warm)  :    1 match |   98 tok (  389 c, hemat 99.92%) |    2.681 ms
+file:/memory/icm_store.py   :   43 match | 2393 tok ( 9572 c, hemat 98.11%) |    0.502 ms [> 3000c sieve]
+file:compact                :   43 match | 1046 tok ( 4182 c, hemat 99.17%) |    0.387 ms [> 3000c sieve]
+all_classes                 :   71 match | 3395 tok (13578 c, hemat 97.32%) |    2.730 ms [> 3000c sieve]
+all_classes(compact,25)     :   25 match |  564 tok ( 2256 c, hemat 99.55%) |    2.664 ms
 ```
 
 Synthetic suite (`python3 bench/run_bench.py`):
