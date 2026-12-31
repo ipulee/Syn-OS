@@ -60,6 +60,7 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
     "GUARD_SANITIZE": "Strip hidden ANSI escapes and invisible Unicode override chars.",
     "GUARD_SCAN": "Scan untrusted text for prompt-injection and exfiltration patterns.",
     "AUDIT_LOG": "Inspect recent append-only SQLite syscall audit records.",
+    "PROVENANCE_STATUS": "Inspect active session taint and tainted virtual file provenance.",
 }
 
 
@@ -86,6 +87,7 @@ _READ_ONLY_TOOLS = frozenset(
         "GUARD_SANITIZE",
         "GUARD_SCAN",
         "AUDIT_LOG",
+        "PROVENANCE_STATUS",
     }
 )
 
@@ -108,7 +110,13 @@ def _schema(
 
 _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "FS_WRITE": _schema(
-        {"path": {"type": "string"}, "content": {"type": "string"}},
+        {
+            "path": {"type": "string"},
+            "content": {"type": "string"},
+            "source": {"type": "string", "default": "trusted"},
+            "tainted": {"type": "boolean", "default": False},
+            "derived_from": {"type": "array", "items": {"type": "string"}},
+        },
         ["path", "content"],
     ),
     "FS_READ": _schema({"path": {"type": "string"}}, ["path"]),
@@ -238,14 +246,23 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         {
             "root_dir": {"type": "string"},
             "max_preview": {"type": "integer", "default": 20},
+            "source": {"type": "string", "default": "workspace"},
+            "scan_taint": {"type": "boolean", "default": True},
         },
         ["root_dir"],
     ),
     "BRIDGE_DIFF": _schema(),
-    "BRIDGE_EXPORT": _schema({"approve": {"type": "boolean"}}, ["approve"]),
+    "BRIDGE_EXPORT": _schema(
+        {
+            "approve": {"type": "boolean"},
+            "allow_tainted": {"type": "boolean", "default": False},
+        },
+        ["approve"],
+    ),
     "GUARD_SANITIZE": _schema({"text": {"type": "string"}}, ["text"]),
     "GUARD_SCAN": _schema({"text": {"type": "string"}}, ["text"]),
     "AUDIT_LOG": _schema({"limit": {"type": "integer", "default": 20}}),
+    "PROVENANCE_STATUS": _schema(),
 }
 
 

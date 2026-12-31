@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 from typing import Any, Callable
 
@@ -11,6 +12,7 @@ from syn.automata import AutomataEngine, AutomataError
 from syn.bridge import WorkspaceBridge
 from syn.guard import AuditLog, sanitize_text, scan_text
 from syn.hdc import HDCMemory
+from syn.provenance import ProvenanceTracker
 from syn.queue import ContinuationQueue
 from syn.verifier import MicroVerifier
 from syn.branch import BranchManager
@@ -52,6 +54,7 @@ CORE_SYSCALLS: frozenset[str] = frozenset(
         "GUARD_SCAN",
         "AUDIT_LOG",
         "IMMUNE_STATUS",
+        "PROVENANCE_STATUS",
         "AUTOMATA_REGISTER",
         "AUTOMATA_RUN",
         "AUTOMATA_LIST",
@@ -89,6 +92,11 @@ class SynKernel:
         self.__queue = ContinuationQueue()
         self.__bridge = WorkspaceBridge()
         self.__audit = AuditLog(db_path=cas_db_path)
+        self.__provenance = ProvenanceTracker()
+        self.__prov_forks: list[dict[str, Any]] = []
+        self.__prov_branches: dict[str, dict[str, Any]] = {
+            self.__branches.current_branch: self.__provenance.snapshot()
+        }
         self.__ast_cache: dict[str, tuple[str, list[dict[str, Any]]]] = {}
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
@@ -134,6 +142,7 @@ class SynKernel:
             "GUARD_SANITIZE": self._handle_guard_sanitize,
             "GUARD_SCAN": self._handle_guard_scan,
             "AUDIT_LOG": self._handle_audit_log,
+            "PROVENANCE_STATUS": self._handle_provenance_status,
         }
 
     def list_syscalls(self) -> list[str]:
@@ -192,6 +201,16 @@ class SynKernel:
             data = handler(typed_req.args)
             self.__audit.record(typed_req.request_id, typed_req.name, True)
             return SyscallResponse.success(typed_req.request_id, data=data)
+        except PermissionError as exc:
+            self.__audit.record(
+                typed_req.request_id,
+                typed_req.name,
+                False,
+                error_code=ErrorCode.PERMISSION_DENIED.value,
+            )
+            return SyscallResponse.failure(
+                typed_req.request_id, ErrorCode.PERMISSION_DENIED, str(exc)
+            )
         except InvalidPathError as exc:
             self.__immune.record_event("PATH_TRAVERSAL", typed_req.name)
             return SyscallResponse.failure(
@@ -251,20 +270,55 @@ class SynKernel:
             raise ValueError("FS_WRITE requires string 'path'.")
         if not isinstance(content, str):
             raise ValueError("FS_WRITE requires string 'content'.")
-        return self.__fs.write(path, content)
+
+        source = args.get("source", "trusted")
+        if not isinstance(source, str):
+            raise ValueError("FS_WRITE 'source' must be a string.")
+        tainted = args.get("tainted", False)
+        if not isinstance(tainted, bool):
+            raise ValueError("FS_WRITE 'tainted' must be a boolean.")
+        derived_from = args.get("derived_from")
+        norm_deps: list[str] | None = None
+        if derived_from is not None:
+            if not isinstance(derived_from, list) or not all(
+                isinstance(d, str) for d in derived_from
+            ):
+                raise ValueError("FS_WRITE 'derived_from' must be a list of paths.")
+            norm_deps = [normalize_virtual_path(d) for d in derived_from]
+
+        res = self.__fs.write(path, content)
+        prov = self.__provenance.mark_file(
+            res["path"],
+            source=source,
+            tainted=tainted,
+            derived_from=norm_deps,
+        )
+        res["provenance"] = prov
+        return res
 
     def _handle_fs_read(self, args: dict[str, Any]) -> dict[str, Any]:
         path = args.get("path")
         if not isinstance(path, str):
             raise ValueError("FS_READ requires string 'path'.")
         normalized = normalize_virtual_path(path)
-        return {"path": normalized, "content": self.__fs.read(normalized)}
+        content = self.__fs.read(normalized)
+        prov = self.__provenance.record_read(normalized)
+        if prov is None:
+            prov = self.__provenance.get_file(normalized)
+        return {
+            "path": normalized,
+            "content": content,
+            "tainted": prov["tainted"],
+            "provenance": prov,
+        }
 
     def _handle_fs_delete(self, args: dict[str, Any]) -> dict[str, Any]:
         path = args.get("path")
         if not isinstance(path, str):
             raise ValueError("FS_DELETE requires string 'path'.")
-        return self.__fs.delete(path)
+        res = self.__fs.delete(path)
+        self.__provenance.delete_file(res["path"])
+        return res
 
     def _handle_fs_list(self, args: dict[str, Any]) -> dict[str, Any]:
         prefix = args.get("prefix", "/")
@@ -274,7 +328,9 @@ class SynKernel:
 
     def _handle_sys_fork(self, args: dict[str, Any]) -> dict[str, Any]:
         label = args.get("label", "shadow")
+        prov_snap = self.__provenance.snapshot()
         frame = self.__forks.fork(self.__fs, label=label)
+        self.__prov_forks.append(prov_snap)
         return {
             "frame_id": frame.frame_id,
             "label": frame.label,
@@ -284,6 +340,8 @@ class SynKernel:
     def _handle_sys_commit(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
         frame = self.__forks.commit()
+        if self.__prov_forks:
+            self.__prov_forks.pop()
         return {
             "frame_id": frame.frame_id,
             "label": frame.label,
@@ -293,6 +351,8 @@ class SynKernel:
     def _handle_sys_rollback(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
         frame = self.__forks.rollback(self.__fs)
+        if self.__prov_forks:
+            self.__provenance.restore(self.__prov_forks.pop())
         return {
             "frame_id": frame.frame_id,
             "label": frame.label,
@@ -438,24 +498,53 @@ class SynKernel:
         return {"revisions": revisions}
 
     def _handle_branch_create(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.__branches.create_branch(
+        self.__prov_branches[self.__branches.current_branch] = (
+            self.__provenance.snapshot()
+        )
+        res = self.__branches.create_branch(
             name=args.get("name", ""),
             fs=self.__fs,
             from_branch=args.get("from_branch"),
         )
+        src_snap = self.__prov_branches.get(
+            res["from_branch"], {"files": {}, "session_taint": []}
+        )
+        self.__prov_branches[res["branch"]] = copy.deepcopy(src_snap)
+        return res
 
     def _handle_branch_checkout(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.__branches.checkout(name=args.get("name", ""), fs=self.__fs)
+        self.__prov_branches[self.__branches.current_branch] = (
+            self.__provenance.snapshot()
+        )
+        res = self.__branches.checkout(name=args.get("name", ""), fs=self.__fs)
+        self.__provenance.restore(
+            self.__prov_branches.get(
+                res["current"], {"files": {}, "session_taint": []}
+            )
+        )
+        return res
 
     def _handle_branch_merge(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.__branches.merge(
+        self.__prov_branches[self.__branches.current_branch] = (
+            self.__provenance.snapshot()
+        )
+        res = self.__branches.merge(
             source_branch=args.get("source", ""),
             target_branch=args.get("target", "main"),
             fs=self.__fs,
         )
+        src_snap = self.__prov_branches.get(
+            res["source"], {"files": {}, "session_taint": []}
+        )
+        self.__prov_branches[res["target"]] = copy.deepcopy(src_snap)
+        if res["current"] == res["target"]:
+            self.__provenance.restore(src_snap)
+        return res
 
     def _handle_branch_prune(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.__branches.prune(name=args.get("name", ""))
+        res = self.__branches.prune(name=args.get("name", ""))
+        self.__prov_branches.pop(res["pruned"], None)
+        return res
 
     def _handle_branch_list(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
@@ -592,18 +681,77 @@ class SynKernel:
             raise ValueError(
                 "BRIDGE_IMPORT 'max_preview' must be a non-negative integer."
             )
-        return self.__bridge.import_dir(
+        source = args.get("source", "workspace")
+        if not isinstance(source, str):
+            raise ValueError("BRIDGE_IMPORT 'source' must be a string.")
+        scan_taint = args.get("scan_taint", True)
+        if not isinstance(scan_taint, bool):
+            raise ValueError("BRIDGE_IMPORT 'scan_taint' must be a boolean.")
+
+        before = self.__fs.snapshot()
+        rep = self.__bridge.import_dir(
             str(args.get("root_dir", "")),
             self.__fs,
             max_preview=max_preview,
         )
+        tainted_paths: list[str] = []
+        for vpath, content in self.__fs.snapshot().items():
+            if vpath not in before or before[vpath] != content:
+                reasons: list[str] = []
+                flagged = False
+                if scan_taint:
+                    scan = scan_text(content)
+                    if not scan["safe"]:
+                        flagged = True
+                        reasons = [
+                            f"guard_scan:{item['rule']}"
+                            for item in scan["findings"]
+                        ]
+                prov = self.__provenance.mark_file(
+                    vpath,
+                    source=source,
+                    tainted=flagged,
+                    reasons=reasons,
+                )
+                if prov["tainted"]:
+                    tainted_paths.append(vpath)
+        rep["tainted_count"] = len(tainted_paths)
+        rep["tainted_preview"] = tainted_paths[:max_preview]
+        return rep
 
     def _handle_bridge_diff(self, args: dict[str, Any]) -> dict[str, Any]:
         _ = args
-        return self.__bridge.diff(self.__fs)
+        rep = self.__bridge.diff(self.__fs)
+        has_tainted = False
+        for item in rep["changes"]:
+            info = self.__provenance.get_file(item["path"])
+            item["tainted"] = info["tainted"]
+            item["tainted_by"] = info["tainted_by"]
+            if info["tainted"]:
+                has_tainted = True
+        rep["has_tainted_changes"] = has_tainted
+        return rep
 
     def _handle_bridge_export(self, args: dict[str, Any]) -> dict[str, Any]:
         approve = args.get("approve", False)
+        allow_tainted = args.get("allow_tainted", False)
+        if not isinstance(allow_tainted, bool):
+            raise ValueError("BRIDGE_EXPORT 'allow_tainted' must be a boolean.")
+
+        if approve is True and not allow_tainted:
+            diff_rep = self.__bridge.diff(self.__fs)
+            tainted_hits = [
+                f"{item['path']} ({', '.join(self.__provenance.get_file(item['path'])['tainted_by'])})"
+                for item in diff_rep["changes"]
+                if self.__provenance.is_tainted(item["path"])
+            ]
+            if tainted_hits:
+                raise PermissionError(
+                    "BRIDGE_EXPORT blocked: tainted changes detected: "
+                    + "; ".join(tainted_hits[:5])
+                    + ". Inspect BRIDGE_DIFF / PROVENANCE_STATUS or pass allow_tainted=True."
+                )
+
         return self.__bridge.export(self.__fs, approve=approve is True)
 
     def _handle_guard_sanitize(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -621,3 +769,7 @@ class SynKernel:
             "total": self.__audit.count(),
             "events": self.__audit.recent(limit=limit),
         }
+
+    def _handle_provenance_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        _ = args
+        return self.__provenance.status()
