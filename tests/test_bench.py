@@ -45,10 +45,24 @@ class TestSynBenchmarks(unittest.TestCase):
             )
         self.assertEqual(metrics["py_files"], 2)
         labels = [c["label"] for c in metrics["cases"]]
-        self.assertIn("class:Alpha", labels)
-        self.assertIn("function:helper", labels)
+        self.assertIn("class:Alpha(cold)", labels)
+        self.assertIn("class:Alpha(warm)", labels)
+        self.assertIn("fn:helper(warm)", labels)
         self.assertIn("file:/alpha.py", labels)
+        self.assertIn("file:compact", labels)
         self.assertIn("all_classes", labels)
+        self.assertIn("all_classes(compact,25)", labels)
+
+        by_label = {c["label"]: c for c in metrics["cases"]}
+        self.assertTrue(all(c["ok"] for c in metrics["cases"]))
+        self.assertLess(
+            by_label["file:compact"]["chars"],
+            by_label["file:/alpha.py"]["chars"],
+        )
+        self.assertLessEqual(
+            by_label["all_classes(compact,25)"]["match_count"],
+            by_label["all_classes"]["match_count"],
+        )
 
 
 if __name__ == "__main__":

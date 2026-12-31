@@ -208,13 +208,16 @@ def run_real_benchmark(
 
     specs: list[tuple[str, dict[str, Any]]] = []
     if class_name:
-        specs.append((f"class:{class_name}", {"type": "class", "name": class_name}))
+        specs.append((f"class:{class_name}(cold)", {"type": "class", "name": class_name}))
+        specs.append((f"class:{class_name}(warm)", {"type": "class", "name": class_name}))
     if fn_name:
-        specs.append((f"function:{fn_name}", {"type": "function", "name": fn_name}))
+        specs.append((f"fn:{fn_name}(warm)", {"type": "function", "name": fn_name}))
     if query_file:
         vpath = query_file if query_file.startswith("/") else f"/{query_file}"
         specs.append((f"file:{vpath}", {"type": "any", "path": vpath}))
+        specs.append((f"file:compact", {"type": "any", "path": vpath, "compact": True}))
     specs.append(("all_classes", {"type": "class"}))
+    specs.append(("all_classes(compact,25)", {"type": "class", "compact": True, "limit": 25}))
 
     cases: list[dict[str, Any]] = []
     for label, args in specs:
@@ -266,7 +269,7 @@ def _print_real_report(metrics: dict[str, Any]) -> None:
         sieve = f" [> {metrics['sieve_chars']}c sieve]" if c["exceeds_sieve"] else ""
         status = "OK" if c["ok"] else "ERR"
         print(
-            f"{c['label']:<28} {status} | {c['match_count']:>3} match | "
+            f"{c['label']:<32} {status} | {c['match_count']:>3} match | "
             f"{c['tokens_est']:>5} tok ({c['chars']:>5} c, hemat {c['savings_pct']:>6}%) | "
             f"{c['latency_ms']} ms{sieve}"
         )
