@@ -143,5 +143,22 @@ class TestWorkspaceBridge(unittest.TestCase):
             self.assertFalse(fs.exists("/local.db"))
 
 
+    def test_import_skips_aider_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("ok = True\n", encoding="utf-8")
+            (root / ".aider.input.history").write_text("history\n", encoding="utf-8")
+            (root / ".aider.chat.history.md").write_text("chat\n", encoding="utf-8")
+
+            fs = SynFS()
+            bridge = WorkspaceBridge()
+            res = bridge.import_dir(str(root), fs)
+
+            self.assertEqual(res["imported"], ["/app.py"])
+            self.assertIn(".aider.input.history", res["skipped"])
+            self.assertIn(".aider.chat.history.md", res["skipped"])
+            self.assertFalse(fs.exists("/.aider.input.history"))
+
+
 if __name__ == "__main__":
     unittest.main()

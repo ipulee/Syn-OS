@@ -61,7 +61,7 @@ class WorkspaceBridge:
         if self._is_deferred_exec(rel_path):
             return True
         for part in rel_path.parts:
-            if part in _IGNORED_DIRS:
+            if part in _IGNORED_DIRS or part.lower().startswith(".aider"):
                 return True
         name = rel_path.name.lower()
         if name in _SENSITIVE_NAMES or name.startswith(".env."):
