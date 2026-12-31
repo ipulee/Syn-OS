@@ -2,6 +2,16 @@
 
 All notable changes to `syn-os` are documented in this file.
 
+## [2.2.0] - 2026-12-31
+
+### Added
+- **Information-Flow Taint & Provenance Tracking (`syn/provenance.py`, `PROVENANCE_STATUS`):**
+  - Tracks file origins (`trusted`, `user`, `workspace` vs `untrusted`, `web`, `external`, `foreign_agent`) and explicit `derived_from` dependencies.
+  - Reading a tainted file via `FS_READ` taints the active session so subsequent `FS_WRITE` calls inherit taint and cannot be self-laundered by passing `tainted=False`.
+  - `BRIDGE_IMPORT` scans imported files with `scan_text()` and auto-taints flagged files; `BRIDGE_DIFF` annotates `tainted` and `tainted_by`; `BRIDGE_EXPORT` blocks tainted changes with `PERMISSION_DENIED` unless `allow_tainted=True` is explicitly passed.
+  - `SYS_FORK`/`COMMIT`/`ROLLBACK` and `BRANCH_*` isolate and restore provenance snapshots cleanly.
+- **Adversarial CaMeL-Style Tests (`tests/test_v22_kernel.py`):** Verifies stealth taint blocking (zero regex triggers), clean sibling exports, rollback recovery, and branch isolation (`136` unit tests total).
+
 ## [2.1.0] - 2026-12-31
 
 ### Added

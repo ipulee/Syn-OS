@@ -6,18 +6,18 @@ Instead of giving an AI agent raw shell strings (`bash`, `subprocess`) or requir
 
 ## Recommended Usage (`--profile core`)
 
-Use `--profile core` when connecting MCP clients (such as [`sam-agent`](https://github.com/ipulee/sam-agent) or Claude) so the model only sees **18 focused, production-oriented tools** instead of experimental modules:
+Use `--profile core` when connecting MCP clients (such as [`sam-agent`](https://github.com/ipulee/sam-agent) or Claude) so the model only sees **19 focused, production-oriented tools** instead of experimental modules:
 
 ```bash
 python3 -m syn --mcp --profile core --db data/syn.db
 ```
 
-### Core Tool Groups (18 syscalls)
+### Core Tool Groups (19 syscalls)
 - **Virtual Workspace (`SynFS`):** `FS_READ`, `FS_WRITE`, `FS_DELETE`, `FS_LIST`
 - **Shadow Transactions:** `SYS_FORK`, `SYS_COMMIT`, `SYS_ROLLBACK`
 - **AST Symbol Query:** `MEM_QUERY` (returns class parent, parameter names, line spans, and first docstring line)
-- **Safe Project Bridge:** `BRIDGE_IMPORT`, `BRIDGE_DIFF`, `BRIDGE_EXPORT` (skips `.env`/keys, blocks deferred-execution files like `.git/hooks/*`, `.github/workflows/*`, `.bashrc`, `.vscode/tasks.json`, `.mcp.json`, and requires `approve=true`)
-- **Guard & Audit Firewall:** `GUARD_SANITIZE`, `GUARD_SCAN` (detects injection, exfil, and leaked API key patterns), `AUDIT_LOG`, `IMMUNE_STATUS`
+- **Safe Project Bridge:** `BRIDGE_IMPORT`, `BRIDGE_DIFF`, `BRIDGE_EXPORT` (skips `.env`/keys, blocks deferred-execution files like `.git/hooks/*`, `.github/workflows/*`, `.bashrc`, `.vscode/tasks.json`, `.mcp.json`, `.aider*`, `data/`/`backups/`/`exports/`, `.db*`, and requires `approve=true`)
+- **Guard, Provenance & Audit Firewall:** `GUARD_SANITIZE`, `GUARD_SCAN` (detects injection, exfil, and leaked API key patterns), `PROVENANCE_STATUS` (information-flow taint tracking blocking tainted `BRIDGE_EXPORT`), `AUDIT_LOG`, `IMMUNE_STATUS`
 - **0-Token Workflows:** `AUTOMATA_REGISTER`, `AUTOMATA_RUN`, `AUTOMATA_LIST`
 
 ### Experimental Modules (`--profile all`, default for dev/tests)
@@ -30,6 +30,7 @@ Kept for research and backwards compatibility, **not recommended for daily agent
 - Broad unfiltered `MEM_QUERY` calls (`all_classes` or 43-symbol files even with `compact=true`) exceed a 3,000-character MCP Output Sieve unless bounded with `limit` (e.g., `compact=true, limit=25`) or narrowed by `name`.
 - `MicroVM` executes a small custom opcode set, not arbitrary Python programs.
 - `GUARD_SCAN` uses regex heuristics — it reduces risk but cannot guarantee 100% prompt-injection immunity.
+- `ProvenanceTracker` enforces file- and session-level taint propagation (reading a tainted file taints subsequent `FS_WRITE`s in that session until `SYS_ROLLBACK` or a clean `BRANCH_CHECKOUT`), not per-variable runtime tainting.
 - Token numbers below use a transparent offline estimate (`ceil(len(text)/4)`), not real provider billing logs.
 
 ## Real-World Benchmark (Android Termux, Python 3.14.11)
