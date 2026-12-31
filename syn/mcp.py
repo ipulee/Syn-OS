@@ -122,6 +122,9 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
             "type": {"type": "string", "enum": ["any", "class", "function"]},
             "name": {"type": "string"},
             "path": {"type": "string"},
+            "limit": {"type": "integer"},
+            "offset": {"type": "integer", "default": 0},
+            "compact": {"type": "boolean", "default": False},
         }
     ),
     "CAS_PUT": _schema(

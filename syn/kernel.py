@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 from typing import Any, Callable
 
 from syn.ansi import parse_ansi_grid
@@ -88,6 +89,7 @@ class SynKernel:
         self.__queue = ContinuationQueue()
         self.__bridge = WorkspaceBridge()
         self.__audit = AuditLog(db_path=cas_db_path)
+        self.__ast_cache: dict[str, tuple[str, list[dict[str, Any]]]] = {}
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
             "FS_READ": self._handle_fs_read,
@@ -297,6 +299,49 @@ class SynKernel:
             "depth": self.__forks.depth,
         }
 
+    def _extract_py_symbols(self, path: str) -> list[dict[str, Any]]:
+        source = self.__fs.read(path)
+        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        cached = self.__ast_cache.get(path)
+        if cached is not None and cached[0] == digest:
+            return cached[1]
+
+        tree = ast.parse(source, filename=path)
+        entries: list[dict[str, Any]] = []
+
+        def _collect(node: ast.AST, parent: str | None) -> None:
+            for child in ast.iter_child_nodes(node):
+                kind: str | None = None
+                next_parent = parent
+                if isinstance(child, ast.ClassDef):
+                    kind = "class"
+                    next_parent = child.name
+                elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    kind = "function"
+
+                if kind is not None:
+                    doc_raw = ast.get_docstring(child) or ""
+                    doc_first = doc_raw.splitlines()[0].strip() if doc_raw else ""
+                    entry: dict[str, Any] = {
+                        "path": path,
+                        "type": kind,
+                        "name": child.name,
+                        "line": child.lineno,
+                        "end_line": getattr(child, "end_lineno", child.lineno),
+                        "parent": parent,
+                        "doc": doc_first,
+                    }
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        entry["args"] = [arg.arg for arg in child.args.args]
+                    entries.append(entry)
+
+                _collect(child, next_parent)
+
+        _collect(tree, None)
+        entries.sort(key=lambda item: (item["line"], item["name"]))
+        self.__ast_cache[path] = (digest, entries)
+        return entries
+
     def _handle_mem_query(self, args: dict[str, Any]) -> dict[str, Any]:
         symbol_type = args.get("type", "any")
         if symbol_type not in {"any", "class", "function"}:
@@ -314,50 +359,53 @@ class SynKernel:
         else:
             paths = [p for p in self.__fs.list_files("/") if p.endswith(".py")]
 
-        def _collect(
-            node: ast.AST,
-            path: str,
-            parent: str | None,
-            out: list[dict[str, Any]],
-        ) -> None:
-            for child in ast.iter_child_nodes(node):
-                kind: str | None = None
-                next_parent = parent
-                if isinstance(child, ast.ClassDef):
-                    kind = "class"
-                    next_parent = child.name
-                elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    kind = "function"
+        limit = args.get("limit")
+        if limit is not None and (
+            not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0
+        ):
+            raise ValueError("MEM_QUERY 'limit' must be a positive integer.")
 
-                if kind is not None:
-                    if (symbol_type == "any" or kind == symbol_type) and (
-                        target_name is None or child.name == target_name
-                    ):
-                        doc_raw = ast.get_docstring(child) or ""
-                        doc_first = doc_raw.splitlines()[0].strip() if doc_raw else ""
-                        entry: dict[str, Any] = {
-                            "path": path,
-                            "type": kind,
-                            "name": child.name,
-                            "line": child.lineno,
-                            "end_line": getattr(child, "end_lineno", child.lineno),
-                            "parent": parent,
-                            "doc": doc_first,
-                        }
-                        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                            entry["args"] = [arg.arg for arg in child.args.args]
-                        out.append(entry)
+        offset = args.get("offset", 0)
+        if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+            raise ValueError("MEM_QUERY 'offset' must be a non-negative integer.")
 
-                _collect(child, path, next_parent, out)
+        compact = args.get("compact", False)
+        if not isinstance(compact, bool):
+            raise ValueError("MEM_QUERY 'compact' must be a boolean.")
 
         matches: list[dict[str, Any]] = []
         for path in paths:
-            source = self.__fs.read(path)
-            tree = ast.parse(source, filename=path)
-            _collect(tree, path, None, matches)
+            for item in self._extract_py_symbols(path):
+                if (symbol_type == "any" or item["type"] == symbol_type) and (
+                    target_name is None or item["name"] == target_name
+                ):
+                    if compact:
+                        matches.append(
+                            {
+                                "path": item["path"],
+                                "type": item["type"],
+                                "name": item["name"],
+                                "line": item["line"],
+                            }
+                        )
+                    else:
+                        copied = dict(item)
+                        if "args" in copied:
+                            copied["args"] = list(copied["args"])
+                        matches.append(copied)
 
         matches.sort(key=lambda item: (item["path"], item["line"], item["name"]))
-        return {"matches": matches}
+        total_matches = len(matches)
+        paged = (
+            matches[offset : offset + limit]
+            if limit is not None
+            else matches[offset:]
+        )
+        return {
+            "matches": paged,
+            "total_matches": total_matches,
+            "truncated": (offset + len(paged)) < total_matches,
+        }
 
     def _handle_cas_put(self, args: dict[str, Any]) -> dict[str, Any]:
         return self.__cas.put(
