@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "syn-os"
-version = "2.0.1"
+version = "2.1.0"
 description = "Zero-dependency, pure-Python Zero-Bash micro-kernel and MCP runtime for AI agents."
 readme = "README.md"
 license = { text = "MIT" }
