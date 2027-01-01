@@ -298,6 +298,7 @@ class MCPServer:
 
     def __init__(self, kernel: SynKernel) -> None:
         self.kernel = kernel
+        self.kernel.set_schema_provider(lambda: dict(_TOOL_SCHEMAS))
 
     def handle_message(self, msg: dict[str, Any]) -> dict[str, Any] | None:
         """Process one decoded JSON-RPC 2.0 message and return a reply dict."""

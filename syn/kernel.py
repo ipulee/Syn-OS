@@ -10,6 +10,7 @@ from typing import Any, Callable
 from syn.ansi import parse_ansi_grid
 from syn.automata import AutomataEngine, AutomataError
 from syn.bridge import WorkspaceBridge
+from syn.capability import CapabilityManager
 from syn.guard import AuditLog, sanitize_text, scan_text
 from syn.hdc import HDCMemory
 from syn.provenance import ProvenanceTracker
@@ -97,6 +98,9 @@ class SynKernel:
         self.__prov_branches: dict[str, dict[str, Any]] = {
             self.__branches.current_branch: self.__provenance.snapshot()
         }
+        self.__capabilities = CapabilityManager()
+        self.__active_token: dict[str, Any] | None = None
+        self.__schema_provider: Callable[[], dict[str, dict[str, Any]]] | None = None
         self.__ast_cache: dict[str, tuple[str, list[dict[str, Any]]]] = {}
         self.__handlers: dict[str, SyscallHandler] = {
             "FS_WRITE": self._handle_fs_write,
@@ -145,17 +149,80 @@ class SynKernel:
             "PROVENANCE_STATUS": self._handle_provenance_status,
         }
 
+    def set_schema_provider(
+        self, provider: Callable[[], dict[str, dict[str, Any]]] | None
+    ) -> None:
+        """Register a Ring 0 provider supplying current tool inputSchemas."""
+        self.__schema_provider = provider
+
+    def _current_schemas(self) -> dict[str, dict[str, Any]] | None:
+        return self.__schema_provider() if self.__schema_provider is not None else None
+
+    def issue_capability(
+        self,
+        allowed_syscalls: list[str],
+        *,
+        path_prefix: str = "/",
+        max_calls: int = 10,
+        ttl_seconds: float | None = None,
+        allow_tainted: bool = False,
+        single_use: bool = False,
+        pin_schemas: bool = True,
+    ) -> dict[str, Any]:
+        """Ring 0 helper: issue a scoped HMAC-signed capability token."""
+        schemas = self._current_schemas() if pin_schemas else None
+        return self.__capabilities.issue(
+            allowed_syscalls,
+            path_prefix=path_prefix,
+            max_calls=max_calls,
+            ttl_seconds=ttl_seconds,
+            schema_map=schemas,
+            allow_tainted=allow_tainted,
+            single_use=single_use,
+        )
+
+    def attenuate_capability(
+        self,
+        parent_token: dict[str, Any],
+        **constraints: Any,
+    ) -> dict[str, Any]:
+        """Ring 0 helper: derive a strictly narrower child capability token."""
+        return self.__capabilities.attenuate(parent_token, **constraints)
+
+    def revoke_capability(self, token_id: str) -> None:
+        """Ring 0 helper: revoke a capability token and all its children."""
+        self.__capabilities.revoke(token_id)
+
+    def set_active_token(self, token: dict[str, Any] | None) -> None:
+        """Ring 0 helper: attach or clear the session-wide capability envelope."""
+        if token is not None:
+            self.__capabilities.verify_token(
+                token, current_schemas=self._current_schemas()
+            )
+        self.__active_token = token
+
     def list_syscalls(self) -> list[str]:
-        """Return the sorted allow-list of supported synthetic syscalls."""
-        names = self.__handlers.keys()
+        """Return the sorted allow-list of supported (and token-visible) syscalls."""
+        names = list(self.__handlers.keys())
         if self.__tool_profile == "core":
             names = [name for name in names if name in CORE_SYSCALLS]
+        if self.__active_token is not None:
+            try:
+                return self.__capabilities.visible_syscalls(
+                    self.__active_token,
+                    names,
+                    current_schemas=self._current_schemas(),
+                )
+            except PermissionError:
+                return []
         return sorted(names)
 
     def syscall(
         self,
         request: SyscallRequest | dict[str, Any] | str,
         args: dict[str, Any] | None = None,
+        *,
+        token: dict[str, Any] | None = None,
     ) -> SyscallResponse:
         """Execute a typed synthetic syscall and return a structured response."""
         try:
@@ -182,6 +249,30 @@ class SynKernel:
                 message=f"Unknown or disallowed syscall: {typed_req.name}",
                 details={"allowed": self.list_syscalls()},
             )
+
+        tokens_to_check = [
+            tok for tok in (self.__active_token, token) if tok is not None
+        ]
+        if tokens_to_check:
+            schemas = self._current_schemas()
+            try:
+                for active_tok in tokens_to_check:
+                    self.__capabilities.authorize(
+                        active_tok,
+                        typed_req.name,
+                        typed_req.args,
+                        current_schemas=schemas,
+                    )
+            except PermissionError as exc:
+                self.__audit.record(
+                    typed_req.request_id,
+                    typed_req.name,
+                    False,
+                    error_code=ErrorCode.PERMISSION_DENIED.value,
+                )
+                return SyscallResponse.failure(
+                    typed_req.request_id, ErrorCode.PERMISSION_DENIED, str(exc)
+                )
 
         # Quarantined sessions only get honeypot decoys for *known* syscalls;
         # unknown/shell-escape probes are always rejected above.
