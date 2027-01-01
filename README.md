@@ -31,6 +31,7 @@ Kept for research and backwards compatibility, **not recommended for daily agent
 - `MicroVM` executes a small custom opcode set, not arbitrary Python programs.
 - `GUARD_SCAN` uses regex heuristics — it reduces risk but cannot guarantee 100% prompt-injection immunity.
 - `ProvenanceTracker` enforces file- and session-level taint propagation (reading a tainted file taints subsequent `FS_WRITE`s in that session until `SYS_ROLLBACK` or a clean `BRANCH_CHECKOUT`), not per-variable runtime tainting.
+- `CapabilityManager` (`syn/capability.py`) is a Ring 0 Python host API (intentionally not exposed as a Ring 3 MCP tool so injected agents cannot mint tokens); when a token is active, `MCPServer` filters `tools/list` and `SynKernel` enforces invocation budgets, path prefixes, revocation, and schema-hash pins (`anti-SchemaCaps`).
 - Token numbers below use a transparent offline estimate (`ceil(len(text)/4)`), not real provider billing logs.
 
 ## Real-World Benchmark (Android Termux, Python 3.14.11)
