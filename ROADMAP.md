@@ -24,41 +24,30 @@ The endgame of `syn-os` is not a feature checklist or version number—it is an 
 
 ---
 
-## Measured Baseline (`v2.2.0`)
-Observed on Android Termux (`aarch64`, Python `3.14.11`) against a real 65-file Python codebase (`506,023` chars / `~126,506` estimated tokens via `ceil(len(text) / 4)`):
-
-- `BRIDGE_IMPORT`: `118.241 ms` (skips `.env*`, keys, `.aider*`, runtime dirs `data/`/`backups/`/`exports/`, SQLite files, and deferred-execution paths).
-- `MEM_QUERY` cold AST parse: `1120.708 ms` (`class:ICMStore`, `86` est tokens, `99.93%` reduction vs full dump).
-- `MEM_QUERY` warm `sha256` cache: `2.871 ms` (`class:ICMStore`), `2.681 ms` (`fn:retrieve_subgraph`), `0.387 ms` (`file:compact`).
-- `3,000`-char Output Sieve boundary: `all_classes(compact=true, limit=25)` fits cleanly at `2,256 chars` (`564` est tokens), while an unbounded `file:compact` over a 43-symbol file (`4,182 chars`) still requires `limit`.
-- Core profile surface: `19` syscalls (`--profile core`), `148` passing unit tests (`python3 -m unittest discover -s tests`).
+## Measured Baseline (`v2.4.0`)
+- **Runtime & Test Suite (`v2.4.0`):** `--profile core` exposes `20` focused syscalls (`FS_*`, `SYS_*`, `MEM_QUERY`, `BRIDGE_*`, `GUARD_*`, `AUDIT_LOG`, `IMMUNE_STATUS`, `PROVENANCE_STATUS`, `AUTOMATA_REGISTER|RUN|LIST|VERIFY`); `153` unit tests pass (`python3 -m unittest discover -s tests`) covering capability attenuation, schema pinning, taint propagation, and static automata verification.
+- **AST & Bridge Benchmarks (observed in `v2.2.0` on Android Termux `aarch64`, Python `3.14.11`, 65 `.py` files / `506,023` chars / `~126,506` est tokens via `ceil(len(text) / 4)`):**
+  - `BRIDGE_IMPORT`: `118.241 ms` (skips `.env*`, keys, `.aider*`, runtime dirs `data/`/`backups/`/`exports/`, SQLite files, and deferred-execution paths).
+  - `MEM_QUERY` cold AST parse: `1120.708 ms` (`class:ICMStore`, `86` est tokens, `99.93%` reduction vs full dump).
+  - `MEM_QUERY` warm `sha256` cache: `2.871 ms` (`class:ICMStore`), `2.681 ms` (`fn:retrieve_subgraph`), `0.387 ms` (`file:compact`).
+  - `3,000`-char Output Sieve boundary: `all_classes(compact=true, limit=25)` fits cleanly at `2,256 chars` (`564` est tokens), while an unbounded `file:compact` over a 43-symbol file (`4,182 chars`) still requires `limit`.
 
 ---
 
-## Execution Horizons
+## Handoff Context for Next Agent (`v2.4.0` Equilibrium)
+Horizon 1 (`v2.1` → `v2.4`) is **complete**. Future agents extending `syn-os` into Horizon 2 should understand how the four enforcement layers fit together:
+1. **Virtualization & Rollback (`SynFS`, `ShadowFrameManager`, `BranchManager`):** All agent file mutations stay isolated in memory/branches until `BRIDGE_EXPORT(approve=True)`.
+2. **Information-Flow Taint (`syn/provenance.py`):** Reading tainted files taints the active session; `FS_WRITE` inherits taint (anti-laundering); `BRIDGE_EXPORT` blocks tainted diffs (`PERMISSION_DENIED`) unless explicitly overridden (`allow_tainted=True`); fork/branch operations snapshot and restore provenance cleanly.
+3. **Scoped Capability Tokens & Schema Pinning (`syn/capability.py`, `syn/mcp.py`):** Ring 0 issues/attenuates HMAC-SHA256 tokens (`allowed_syscalls`, `path_prefix`, `max_calls`, `ttl`, `single_use`). Active tokens filter `MCPServer` `tools/list` visibility and reject schema drift (`anti-SchemaCaps`).
+4. **Static Automata & Integrity Verification (`syn/verifier.py`, `syn/automata.py`, `syn/kernel.py`):** `MicroVerifier.verify_automaton()` statically catches unbounded cycles (while permitting bounded `on_error` self-retries), state privilege escalation, reachable tainted-to-export paths, `SYSCALL_DRIFT`, and capability policy violations. `SynKernel` pins a canonical SHA-256 `spec_hash` on `AUTOMATA_REGISTER` and verifies behavioral integrity on `AUTOMATA_RUN`.
 
-### Horizon 1 — Core Runtime Hardening (`v2.1` → `v2.4`)
-- **[x] `v2.1.0` — Low-Latency & Context-Bounded Inspection:**
-  - Per-file `sha256` lazy AST cache in `SynKernel`, automatically invalidated on writes, rollbacks, and branch switches.
-  - `limit`, `offset`, and `compact` pagination in `MEM_QUERY` exposed via MCP schemas.
-  - `.aider*`, runtime directory, and SQLite file exclusions in `WorkspaceBridge`.
-- **[x] `v2.2.0` — Information-Flow Taint & Provenance Tracking:**
-  - `ProvenanceTracker` (`syn/provenance.py`) tracking source trust (`trusted`, `user`, `workspace` vs `untrusted`, `web`, `external`, `foreign_agent`) and explicit `derived_from` edges.
-  - Session-level read-to-write taint propagation blocking self-laundering (`tainted=False` cannot clear session taint).
-  - Automatic `scan_text()` tainting on `BRIDGE_IMPORT`, taint metadata on `BRIDGE_DIFF`, `PERMISSION_DENIED` export blocking on tainted changes (unless explicitly overridden via `allow_tainted=True`), shadow/branch provenance isolation, and `PROVENANCE_STATUS` syscall.
-- **[x] `v2.3.0` — Scoped Capability Tokens, Schema Pinning & Attenuation:**
-  - Replace session-wide ambient authority with offline-verifiable, HMAC-chained capability tokens (`allowed_syscalls`, argument constraints like `path_prefix`, `max_calls`, `ttl`, inspired by IETF AATs 2026).
-  - Bind tokens to exact tool schema/argument-constraint hashes (*anti-SchemaCaps*, Nov 2026) so silent tool/schema changes cannot widen authority.
-  - Enforce monotonic attenuation across delegated sub-agents and `AutomataEngine` workflows, and require single-use target-bound tokens for high-risk mutations (`BRIDGE_EXPORT`, `FS_DELETE`) while keeping reads sub-millisecond.
-  - Pair invocation-time enforcement with **permission-filtered `tools/list` visibility** inside `MCPServer` when a capability token is active (closing the probe-leakage gap identified in *Zero-Trust Authorization and Discovery for Enterprise MCP*, Sep 2026).
-- **[ ] `v2.4.0` — Static Policy & Automata Verification:**
-  - Extend `MicroVerifier` to statically validate `AutomataEngine` state graphs prior to execution (detecting unbounded cycles, privilege escalation across states, tainted-to-export paths, and declared-vs-actual syscall integrity drift modeled on behavioral integrity verification, 2026).
+**Non-Negotiable Invariants:** Zero external dependencies (pure Python stdlib), Zero-Bash policy, 100% independence from `sam-agent`, and zero internal mocks in tests.
 
 ### Horizon 2 — Counterfactual Execution & Proof-Carrying Actions
-- **Cryptographic Causal Audit Chain:** Hash-chained `AuditLog` entries binding `request_id -> capability_id -> provenance_hash -> diff_hash` for offline tamper-evident verification.
-- **Counterfactual Branch Runner:** Deterministic multi-branch evaluation that runs invariant checks across parallel speculative branches before collapsing a verified winner to `BRIDGE_EXPORT`.
-- **Cross-Agent Policy Adapters:** Deterministic capability wrappers enforcing negotiated bounds when external agents invoke `syn-os` over MCP.
-- **MCP `2026-07-28` Stateless Core Compatibility (Optional):** Evaluate aligning `syn/mcp.py`'s default protocol version and discovery metadata with the stateless MCP `2026-07-28` specification without breaking `2024-11-05` clients.
+- **Cryptographic Causal Audit Chain (`v2.5.0` target):** Upgrade `AuditLog` (`syn/guard.py`) from plain SQLite rows to a tamper-evident SHA-256 hash chain (`prev_hash -> request_id -> capability_id -> spec_hash -> provenance_hash -> diff_hash`) with an offline verification CLI/API and replay-divergence checks (addressing the *trusted-log problem* and *A2Auth* replay-divergence findings, 2026).
+- **Counterfactual Branch Runner (`v2.6.0` target):** Deterministic multi-branch runner built on `BranchManager` + `MicroVerifier` that evaluates invariant checks across parallel speculative branches and prunes losing trajectories before collapsing a single verified winner to `BRIDGE_EXPORT`.
+- **Cross-Agent Policy Adapters:** Deterministic capability wrappers enforcing negotiated bounds (allowed syscalls, path prefixes, step budgets) when external peer agents invoke `syn-os` over MCP.
+- **MCP `2026-07-28` Dual-Lane Stateless Core Compatibility:** Support self-describing `_meta` requests without requiring a stateful `initialize` handshake, add `ttlMs` / `cacheScope` hints to `tools/list`, and evaluate `resultType: "input_required"` multi-round-trip confirmation for high-risk `BRIDGE_EXPORT` calls while preserving `2024-11-05` `stdio` compatibility.
 
 ### Horizon 3 — Endgame Validation (Adversarial Equivalence)
 - **Public Adversarial Suite:** An open, reproducible suite of 50+ indirect prompt-injection, confused-deputy, data-laundering, and multi-hop exfiltration scenarios (modeled on AgentDojo / InjecAgent patterns) achieving **0% Attack Success Rate** in pure Python stdlib within a `<15 MB` RSS footprint on Termux.
