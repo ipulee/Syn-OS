@@ -2,6 +2,14 @@
 
 All notable changes to `syn-os` are documented in this file.
 
+## [2.3.0] - 2027-01-01
+
+### Added
+- **HMAC-Chained Capability Tokens (`syn/capability.py`):** Pure-stdlib offline-verifiable tokens with monotonic attenuation (`allowed_syscalls`, `path_prefix`, `max_calls`, `ttl`, `allow_tainted`, `single_use`), revocation chaining, and sibling-prefix boundary protection.
+- **Schema Pinning (`anti-SchemaCaps`):** Pins SHA-256 hashes of tool `inputSchema` definitions and rejects drifted schemas at both discovery and invocation time.
+- **Permission-Filtered MCP Discovery (`syn/kernel.py`, `syn/mcp.py`):** Ring 0 host API (`issue_capability`, `attenuate_capability`, `revoke_capability`, `set_active_token`) filters `MCPServer` `tools/list` while enforcing invocation budgets and preventing Ring 3 token minting or active-token bypass.
+- **Adversarial Capability Tests (`tests/test_capability.py`, `tests/test_v23_kernel.py`):** Covers attenuation widening, signature tampering, schema drift, single-use `BRIDGE_EXPORT`, and `AutomataEngine` containment (`148` unit tests total).
+
 ## [2.2.0] - 2026-12-31
 
 ### Added

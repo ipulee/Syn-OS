@@ -31,7 +31,7 @@ Observed on Android Termux (`aarch64`, Python `3.14.11`) against a real 65-file 
 - `MEM_QUERY` cold AST parse: `1120.708 ms` (`class:ICMStore`, `86` est tokens, `99.93%` reduction vs full dump).
 - `MEM_QUERY` warm `sha256` cache: `2.871 ms` (`class:ICMStore`), `2.681 ms` (`fn:retrieve_subgraph`), `0.387 ms` (`file:compact`).
 - `3,000`-char Output Sieve boundary: `all_classes(compact=true, limit=25)` fits cleanly at `2,256 chars` (`564` est tokens), while an unbounded `file:compact` over a 43-symbol file (`4,182 chars`) still requires `limit`.
-- Core profile surface: `19` syscalls (`--profile core`), `136` passing unit tests (`python3 -m unittest discover -s tests`).
+- Core profile surface: `19` syscalls (`--profile core`), `148` passing unit tests (`python3 -m unittest discover -s tests`).
 
 ---
 
@@ -46,7 +46,7 @@ Observed on Android Termux (`aarch64`, Python `3.14.11`) against a real 65-file 
   - `ProvenanceTracker` (`syn/provenance.py`) tracking source trust (`trusted`, `user`, `workspace` vs `untrusted`, `web`, `external`, `foreign_agent`) and explicit `derived_from` edges.
   - Session-level read-to-write taint propagation blocking self-laundering (`tainted=False` cannot clear session taint).
   - Automatic `scan_text()` tainting on `BRIDGE_IMPORT`, taint metadata on `BRIDGE_DIFF`, `PERMISSION_DENIED` export blocking on tainted changes (unless explicitly overridden via `allow_tainted=True`), shadow/branch provenance isolation, and `PROVENANCE_STATUS` syscall.
-- **[ ] `v2.3.0` — Scoped Capability Tokens, Schema Pinning & Attenuation:**
+- **[x] `v2.3.0` — Scoped Capability Tokens, Schema Pinning & Attenuation:**
   - Replace session-wide ambient authority with offline-verifiable, HMAC-chained capability tokens (`allowed_syscalls`, argument constraints like `path_prefix`, `max_calls`, `ttl`, inspired by IETF AATs 2026).
   - Bind tokens to exact tool schema/argument-constraint hashes (*anti-SchemaCaps*, Nov 2026) so silent tool/schema changes cannot widen authority.
   - Enforce monotonic attenuation across delegated sub-agents and `AutomataEngine` workflows, and require single-use target-bound tokens for high-risk mutations (`BRIDGE_EXPORT`, `FS_DELETE`) while keeping reads sub-millisecond.
