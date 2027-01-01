@@ -46,9 +46,10 @@ Observed on Android Termux (`aarch64`, Python `3.14.11`) against a real 65-file 
   - `ProvenanceTracker` (`syn/provenance.py`) tracking source trust (`trusted`, `user`, `workspace` vs `untrusted`, `web`, `external`, `foreign_agent`) and explicit `derived_from` edges.
   - Session-level read-to-write taint propagation blocking self-laundering (`tainted=False` cannot clear session taint).
   - Automatic `scan_text()` tainting on `BRIDGE_IMPORT`, taint metadata on `BRIDGE_DIFF`, `PERMISSION_DENIED` export blocking on tainted changes (unless explicitly overridden via `allow_tainted=True`), shadow/branch provenance isolation, and `PROVENANCE_STATUS` syscall.
-- **[ ] `v2.3.0` — Scoped Capability Tokens & Attenuation:**
-  - Replace session-wide ambient authority with short-lived, budget-bounded per-task capability tokens (`allowed_syscalls`, `path_prefix`, `max_calls`, `ttl`).
-  - Enforce monotonic attenuation: delegated sub-agents and `AutomataEngine` workflows may narrow permissions, never widen them.
+- **[ ] `v2.3.0` — Scoped Capability Tokens, Schema Pinning & Attenuation:**
+  - Replace session-wide ambient authority with offline-verifiable, HMAC-chained capability tokens (`allowed_syscalls`, argument constraints like `path_prefix`, `max_calls`, `ttl`, inspired by IETF AATs 2026).
+  - Bind tokens to exact tool schema/argument-constraint hashes (*anti-SchemaCaps*, Nov 2026) so silent tool/schema changes cannot widen authority.
+  - Enforce monotonic attenuation across delegated sub-agents and `AutomataEngine` workflows, and require single-use target-bound tokens for high-risk mutations (`BRIDGE_EXPORT`, `FS_DELETE`) while keeping reads sub-millisecond.
 - **[ ] `v2.4.0` — Static Policy & Automata Verification:**
   - Extend `MicroVerifier` to statically validate `AutomataEngine` state graphs prior to execution (detecting unbounded cycles, privilege escalation across states, and tainted-to-export paths).
 
