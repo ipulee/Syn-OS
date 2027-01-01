@@ -50,13 +50,15 @@ Observed on Android Termux (`aarch64`, Python `3.14.11`) against a real 65-file 
   - Replace session-wide ambient authority with offline-verifiable, HMAC-chained capability tokens (`allowed_syscalls`, argument constraints like `path_prefix`, `max_calls`, `ttl`, inspired by IETF AATs 2026).
   - Bind tokens to exact tool schema/argument-constraint hashes (*anti-SchemaCaps*, Nov 2026) so silent tool/schema changes cannot widen authority.
   - Enforce monotonic attenuation across delegated sub-agents and `AutomataEngine` workflows, and require single-use target-bound tokens for high-risk mutations (`BRIDGE_EXPORT`, `FS_DELETE`) while keeping reads sub-millisecond.
+  - Pair invocation-time enforcement with **permission-filtered `tools/list` visibility** inside `MCPServer` when a capability token is active (closing the probe-leakage gap identified in *Zero-Trust Authorization and Discovery for Enterprise MCP*, Sep 2026).
 - **[ ] `v2.4.0` — Static Policy & Automata Verification:**
-  - Extend `MicroVerifier` to statically validate `AutomataEngine` state graphs prior to execution (detecting unbounded cycles, privilege escalation across states, and tainted-to-export paths).
+  - Extend `MicroVerifier` to statically validate `AutomataEngine` state graphs prior to execution (detecting unbounded cycles, privilege escalation across states, tainted-to-export paths, and declared-vs-actual syscall integrity drift modeled on behavioral integrity verification, 2026).
 
 ### Horizon 2 — Counterfactual Execution & Proof-Carrying Actions
 - **Cryptographic Causal Audit Chain:** Hash-chained `AuditLog` entries binding `request_id -> capability_id -> provenance_hash -> diff_hash` for offline tamper-evident verification.
 - **Counterfactual Branch Runner:** Deterministic multi-branch evaluation that runs invariant checks across parallel speculative branches before collapsing a verified winner to `BRIDGE_EXPORT`.
 - **Cross-Agent Policy Adapters:** Deterministic capability wrappers enforcing negotiated bounds when external agents invoke `syn-os` over MCP.
+- **MCP `2026-07-28` Stateless Core Compatibility (Optional):** Evaluate aligning `syn/mcp.py`'s default protocol version and discovery metadata with the stateless MCP `2026-07-28` specification without breaking `2024-11-05` clients.
 
 ### Horizon 3 — Endgame Validation (Adversarial Equivalence)
 - **Public Adversarial Suite:** An open, reproducible suite of 50+ indirect prompt-injection, confused-deputy, data-laundering, and multi-hop exfiltration scenarios (modeled on AgentDojo / InjecAgent patterns) achieving **0% Attack Success Rate** in pure Python stdlib within a `<15 MB` RSS footprint on Termux.
