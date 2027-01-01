@@ -2,6 +2,15 @@
 
 All notable changes to `syn-os` are documented in this file.
 
+## [2.4.0] - 2027-01-02
+
+### Added
+- **Static Automata Policy & Taint Verification (`syn/verifier.py`, `syn/automata.py`, `syn/kernel.py`, `syn/mcp.py`):**
+  - Extended `MicroVerifier.verify_automaton()` to statically detect unbounded transition cycles (while permitting bounded `on_error` self-retries), privilege escalation across states, reachable tainted-to-export paths, declared-vs-actual `SYSCALL_DRIFT`, and active capability policy violations.
+  - Added `AUTOMATA_VERIFY` syscall (included in `--profile core`, now `20` syscalls) and optional `verify=True` pre-execution gating on `AUTOMATA_REGISTER` and `AUTOMATA_RUN`.
+  - Enforced behavioral integrity verification via canonical SHA-256 `spec_hash` tracking between `AUTOMATA_REGISTER` and `AUTOMATA_RUN`.
+- **Adversarial Automata Verifier Tests (`tests/test_v24_automata_verifier.py`):** Covers unbounded cycles, state privilege widening, post-registration taint-to-export blocking, spec tampering drift, and capability token enforcement (`153` unit tests total).
+
 ## [2.3.0] - 2027-01-01
 
 ### Added
@@ -23,7 +32,7 @@ All notable changes to `syn-os` are documented in this file.
 ## [2.1.0] - 2026-12-31
 
 ### Added
-- **Per-File SHA-256 Lazy AST Cache (`syn/kernel.py`):** Caches parsed Python symbol tables by `(path, sha256(source))`, automatically invalidating on edits, rollbacks, or branch checkouts (cuts warm 65-file `MEM_QUERY` latency from ~1120 ms to ~2.7–2.9 ms on Termux).
+- **Per-File SHA-256 Lazy AST Cache (`syn/kernel.py`):** Caches parsed Python symbol tables by `(path, sha256(source))`, automatically invalidating on edits, rollbacks, or branch checkouts (cuts warm 65-file `MEM_QUERY` latency from ~1120 ms to ~2.7-2.9 ms on Termux).
 - **Bounded `MEM_QUERY` (`limit`, `offset`, `compact`):** Supports pagination (`total_matches`, `truncated`) and compact output (`path`, `type`, `name`, `line`) exposed in the `MEM_QUERY` MCP schema so wide queries fit inside a 3,000-character MCP Output Sieve.
 - **Cold vs Warm Real Benchmark (`bench/run_bench.py`):** Compares cold vs warm `MEM_QUERY`, `compact`, and `limit=25` against real local Python directories.
 

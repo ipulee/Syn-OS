@@ -46,6 +46,7 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
     "AUTOMATA_REGISTER": "Register a compiled 0-token FSM workflow spec.",
     "AUTOMATA_RUN": "Execute a registered 0-token FSM workflow.",
     "AUTOMATA_LIST": "List registered 0-token automata workflows.",
+    "AUTOMATA_VERIFY": "Statically verify an AutomataEngine state graph for cycles, escalation, taint flow, and drift.",
     "HDC_BIND": "XOR-bind two 10,000-bit binary concept hypervectors.",
     "HDC_BUNDLE": "Majority-vote bundle concept hypervectors into a prototype.",
     "HDC_QUERY": "Find concepts most similar to a label in HDC memory.",
@@ -79,6 +80,7 @@ _READ_ONLY_TOOLS = frozenset(
         "IPC_DECODE",
         "GENOME_PROFILE",
         "AUTOMATA_LIST",
+        "AUTOMATA_VERIFY",
         "HDC_QUERY",
         "HDC_STATS",
         "QUEUE_STATUS",
@@ -208,9 +210,27 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         ["event_type", "target"],
     ),
     "REPLAY_RUN": _schema({"min_count": {"type": "integer", "default": 2}}),
-    "AUTOMATA_REGISTER": _schema({"spec": {"type": "object"}}, ["spec"]),
-    "AUTOMATA_RUN": _schema({"name": {"type": "string"}}, ["name"]),
+    "AUTOMATA_REGISTER": _schema(
+        {
+            "spec": {"type": "object"},
+            "verify": {"type": "boolean", "default": False},
+        },
+        ["spec"],
+    ),
+    "AUTOMATA_RUN": _schema(
+        {
+            "name": {"type": "string"},
+            "verify": {"type": "boolean", "default": False},
+        },
+        ["name"],
+    ),
     "AUTOMATA_LIST": _schema(),
+    "AUTOMATA_VERIFY": _schema(
+        {
+            "spec": {"type": "object"},
+            "name": {"type": "string"},
+        }
+    ),
     "HDC_BIND": _schema(
         {
             "a": {"type": "string"},
