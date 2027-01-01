@@ -59,6 +59,7 @@ CORE_SYSCALLS: frozenset[str] = frozenset(
         "AUTOMATA_REGISTER",
         "AUTOMATA_RUN",
         "AUTOMATA_LIST",
+        "AUTOMATA_VERIFY",
     }
 )
 
@@ -88,6 +89,7 @@ class SynKernel:
         self.__genome = EpigeneticGenome()
         self.__replay = ReplayEngine()
         self.__automata = AutomataEngine()
+        self.__automata_hashes: dict[str, str] = {}
         self.__hdc = HDCMemory()
         self.__verifier = MicroVerifier()
         self.__queue = ContinuationQueue()
@@ -131,6 +133,7 @@ class SynKernel:
             "AUTOMATA_REGISTER": self._handle_automata_register,
             "AUTOMATA_RUN": self._handle_automata_run,
             "AUTOMATA_LIST": self._handle_automata_list,
+            "AUTOMATA_VERIFY": self._handle_automata_verify,
             "HDC_BIND": self._handle_hdc_bind,
             "HDC_BUNDLE": self._handle_hdc_bundle,
             "HDC_QUERY": self._handle_hdc_query,
@@ -687,14 +690,76 @@ class SynKernel:
             min_count=int(args.get("min_count", 2))
         )
 
+    def _verify_automaton_spec(self, spec: dict[str, Any]) -> dict[str, Any]:
+        tainted_paths = {
+            path
+            for path in self.__fs.list_files("/")
+            if self.__provenance.is_tainted(path)
+        }
+        allowed = (
+            self.list_syscalls() if self.__active_token is not None else None
+        )
+        return self.__verifier.verify_automaton(
+            spec,
+            tainted_paths=tainted_paths,
+            allowed_syscalls=allowed,
+        )
+
+    def _handle_automata_verify(self, args: dict[str, Any]) -> dict[str, Any]:
+        spec = args.get("spec")
+        name = args.get("name")
+        if spec is None and isinstance(name, str):
+            spec = self.__automata.get_spec(name)
+        if not isinstance(spec, dict):
+            raise AutomataError("AUTOMATA_VERIFY requires dict 'spec' or registered 'name'.")
+        return self._verify_automaton_spec(spec)
+
     def _handle_automata_register(self, args: dict[str, Any]) -> dict[str, Any]:
         spec = args.get("spec")
         if not isinstance(spec, dict):
             raise AutomataError("AUTOMATA_REGISTER requires dict 'spec'.")
-        return self.__automata.register(spec)
+        verify_first = args.get("verify", False)
+        if not isinstance(verify_first, bool):
+            raise ValueError("AUTOMATA_REGISTER 'verify' must be a boolean.")
+        report = self._verify_automaton_spec(spec)
+        if verify_first and not report["valid"]:
+            summary = "; ".join(
+                f"{err['code']}: {err['message']}"
+                for err in report["errors"][:3]
+            )
+            raise AutomataError(f"Static verification failed: {summary}")
+        res = self.__automata.register(spec)
+        self.__automata_hashes[res["name"]] = report["spec_hash"]
+        res["spec_hash"] = report["spec_hash"]
+        res["verified"] = report["valid"]
+        return res
 
     def _handle_automata_run(self, args: dict[str, Any]) -> dict[str, Any]:
         name = args.get("name", "")
+        verify_first = args.get("verify", False)
+        if not isinstance(verify_first, bool):
+            raise ValueError("AUTOMATA_RUN 'verify' must be a boolean.")
+        spec = self.__automata.get_spec(name)
+        report = self._verify_automaton_spec(spec)
+        expected_hash = self.__automata_hashes.get(spec["name"])
+        if expected_hash is not None and report["spec_hash"] != expected_hash:
+            raise PermissionError(
+                f"Behavioral integrity drift detected for automaton '{spec['name']}'."
+            )
+        if verify_first and not report["valid"]:
+            codes = {err["code"] for err in report["errors"]}
+            summary = "; ".join(
+                f"{err['code']}: {err['message']}"
+                for err in report["errors"][:3]
+            )
+            if codes & {
+                "TAINTED_EXPORT_PATH",
+                "PRIVILEGE_ESCALATION",
+                "POLICY_VIOLATION",
+                "PATH_SCOPE_VIOLATION",
+            }:
+                raise PermissionError(f"Automaton verification blocked: {summary}")
+            raise AutomataError(f"Automaton verification failed: {summary}")
         return self.__automata.run(
             name=name,
             dispatcher=lambda syscall_name, payload: self.syscall(

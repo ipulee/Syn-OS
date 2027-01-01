@@ -28,6 +28,12 @@ class AutomataEngine:
         """Return sorted names of registered automata."""
         return sorted(self._specs.keys())
 
+    def get_spec(self, name: str) -> dict[str, Any]:
+        """Return a deep copy of a registered automaton specification."""
+        if not isinstance(name, str) or name.strip() not in self._specs:
+            raise AutomataError(f"Automaton not found: {name!r}")
+        return copy.deepcopy(self._specs[name.strip()])
+
     def validate(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Validate and return a normalized copy of an automaton spec."""
         if not isinstance(spec, dict):
