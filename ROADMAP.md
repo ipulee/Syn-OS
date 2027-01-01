@@ -1,50 +1,69 @@
 # ROADMAP — syn-os
 
-## True Endgame (North Star, Bukan Sekadar Nomor Versi)
-**Post-POSIX Zero-Container Capability Kernel:** lingkungan eksekusi pure-Python tanpa `bash`, tanpa Docker/Firecracker, dan tanpa akses root (~10–15 MB RAM di HP Android), di mana:
-1. Kerusakan tidak sah menjadi mustahil secara struktur bahasa syscall (bukan sekadar ditahan oleh container berat).
-2. Realitas eksekusi bisa bercabang secara paralel (`fork`/`branch`), diuji konsekuensinya secara deterministik, dan hanya perubahan yang terbukti sah yang jatuh ke disk nyata.
-3. Setiap aksi meninggalkan bukti kausal yang bisa diaudit ulang tanpa memanggil LLM lagi, dan mampu menjadi penegak batas kepercayaan untuk protokol antar-agen (mis. A2A / MCP).
+## Thesis: Why `syn-os` Exists
+Operating interfaces since the 1970s were designed around humans typing free-form command strings into a shell (`bash`). Wiring probabilistic language models directly to raw shell execution forced the industry into wrapping agents inside heavy, gigabyte-scale virtualization layers (Docker, Firecracker, cloud sandboxes) just to contain an unguarded text channel.
 
-*Batas jujur:* `syn-os` tidak menggantikan hypervisor OS untuk menjalankan binary C/native sembarang; ia membuktikan keamanan kapabilitas pada batas tool & workspace AI.
-
----
-
-## Kondisi Dasar Terukur Saat Ini (`v2.0.1`)
-Snapshot nyata di Android Termux (Python 3.14.11) terhadap 65 file `.py` (`sam-agent/sam`, 505.996 karakter / ~126.499 token dump penuh, estimasi `ceil(len/4)`):
-- `BRIDGE_IMPORT`: `151.021 ms`
-- Query sempit (`class:ICMStore` / `function:retrieve_subgraph`): `76–88 tok` (hemat `~99.93%–99.94%`), latensi `~1.09 s` (AST di-parse ulang tiap panggilan).
-- Query lebar (`file:/memory/icm_store.py` 43 match / `all_classes` 71 match): `9.531–13.537 chars` (melewati batas 3.000 karakter Output Sieve MCP).
-- Suite test saat ini: `122` unit test.
+`syn-os` explores the opposite architectural thesis: **a Post-POSIX, Zero-Bash capability runtime written purely in the Python standard library**, small enough to run identically on an Android phone (Termux) and a 512 MB RAM container, where:
+- Dangerous actions are **unrepresentable** at the syscall boundary rather than filtered post-hoc from shell strings.
+- Execution state is **transactional and branchable** (`SYS_FORK`, `BranchManager`), allowing speculative experiments before anything touches host storage.
+- Untrusted data carries **causal taint and provenance**, preventing silent confused-deputy escalation across tool calls.
 
 ---
 
-## Peta Jalan Bertahap
+## True Endgame (The Terminal Equilibrium)
+The endgame of `syn-os` is not a feature checklist or version number—it is an operational state defined by four properties:
 
-### Horizon 1 — Kecepatan, Taint, & Capability Kernel (`v2.1` → `v2.4`)
-- **Langkah 1 (`v2.1.0`) — Cepat & Muat di MCP:**
-  - *Lazy AST Cache* per `sha256(content)` untuk `MEM_QUERY` (hipotesis target: memangkas latensi 65 file dari ~1,09 detik jauh ke bawah 100 ms; wajib dibuktikan dengan `bench/run_bench.py --target`).
-  - Parameter `limit`, `offset`, & `compact` di `MEM_QUERY` agar query lebar tetap muat di batas 3.000 karakter.
-  - Abaikan `.aider*` di `WorkspaceBridge`.
-- **Langkah 2 (`v2.2.0`) — Information-Flow & Taint Tracking:**
-  - Setiap nilai di `SynFS` & input membawa label asal (*trusted user*, *local file*, *untrusted external/foreign agent*).
-  - Blokir deterministik jika data *untrusted* mencoba menyetir argumen sensitif (`BRIDGE_EXPORT`, file konfigurasi eksekusi), meskipun lolos regex `GUARD_SCAN`.
-- **Langkah 3 (`v2.3.0`) — Capability Tokens & Attenuation:**
-  - Ganti izin biner satu-sesi menjadi *capability token* berjangka pendek per tugas (`allowed_syscalls`, `path_prefix`, `max_calls`, `ttl`) yang hanya boleh dipersempit (*attenuation*) saat didelegasikan.
-- **Langkah 4 (`v2.4.0`) — Static Policy & FSM Verifier:**
-  - Perluas `MicroVerifier` untuk memeriksa spec `AutomataEngine` sebelum jalan (deteksi loop tanpa batas, eskalasi izin, dan alur taint ilegal).
+1. **Zero-Container Capability Boundary:** Any untrusted model (from a weak local 1B–3B model to a frontier cloud planner) can operate through `syn-os` with **0% unauthorized host side effects** across indirect prompt-injection and data-laundering attacks, without requiring Docker, root privileges, or hardware VMs.
+2. **Counterfactual & Time-Traveling Execution:** Before mutating external state, an agent can fork workspace reality into parallel deterministic branches, test invariants across each trajectory, prune failing paths, and collapse only verified changes to disk.
+3. **Proof-Carrying Causal Auditability:** Every host-visible effect carries an immutable, cryptographically chained record (`intent -> capability token -> data provenance -> diff hash`) that can be verified offline without re-running an LLM.
+4. **Deterministic Enforcement Substrate for Multi-Agent Protocols:** Serves as a drop-in enforcement boundary beneath peer agent protocols (such as MCP or A2A) where the transport specification deliberately leaves per-call authorization, sub-agent attenuation, and provenance tracking out of scope.
 
-### Horizon 2 — Counterfactual & Proof-Carrying Execution
-- Mesin uji paralel deterministik: mengevaluasi dampak berantai lintas file sebelum ekspor nyata + menghasilkan bukti kausal (*hash chain*: `intent -> capability -> taint -> effect`) di `AuditLog`.
-- Dukungan kebijakan izin lintas-agen secara deterministik (penegak aturan batas antara dua agen yang bernegosiasi).
-
-### Horizon 3 — Endgame Sejati
-- Dapat diletakkan di depan model AI mana pun (termasuk model lokal lemah atau agen asing) tanpa VM/container, dengan **0% Attack Success Rate** pada suite adversarial publik (minimal 50+ skenario serangan injeksi tidak langsung & *confused-deputy*).
+### Explicit Non-Goals (Honest Scope)
+- `syn-os` does **not** replace OS/hypervisor isolation (Docker, Firecracker, gVisor) for running arbitrary compiled C binaries, untrusted native ELF executables, or raw `subprocess` shells.
+- Its formal guarantees apply strictly to the typed Ring 3 syscall surface and `WorkspaceBridge` boundary.
 
 ---
 
-## Aturan Keras Pengujian & Data (Wajib Dipatuhi AI & Manusia)
-1. **Dilarang Memalsukan Mock untuk Lulus Test:** Jangan pernah me-mock modul `syn-os` sendiri (`SynKernel`, `SynFS`, `WorkspaceBridge`, `Guard`, `MicroVM`, `AutomataEngine`). Semua test wajib menjalankan kode & SQLite nyata di `tempfile` / `:memory:`.
-2. **Red → Green untuk Bug & Keamanan:** Setiap fitur keamanan baru wajib diawali skenario serangan nyata yang *gagal diblokir* sebelum kode penjaganya ditulis.
-3. **Angka Harus dari Eksekusi Nyata:** Dilarang menulis angka latensi, hemat token, atau persentase keberhasilan dari perkiraan kepala. Wajib tempel hasil nyata dari terminal beserta perintah, dataset, metode estimasi, dan keterbatasannya.
-4. **Independen 100%:** Jangan pernah hardcode path/nama proyek eksternal di dalam kode atau test `syn-os`.
+## Measured Baseline (`v2.2.0`)
+Observed on Android Termux (`aarch64`, Python `3.14.11`) against a real 65-file Python codebase (`506,023` chars / `~126,506` estimated tokens via `ceil(len(text) / 4)`):
+
+- `BRIDGE_IMPORT`: `118.241 ms` (skips `.env*`, keys, `.aider*`, runtime dirs `data/`/`backups/`/`exports/`, SQLite files, and deferred-execution paths).
+- `MEM_QUERY` cold AST parse: `1120.708 ms` (`class:ICMStore`, `86` est tokens, `99.93%` reduction vs full dump).
+- `MEM_QUERY` warm `sha256` cache: `2.871 ms` (`class:ICMStore`), `2.681 ms` (`fn:retrieve_subgraph`), `0.387 ms` (`file:compact`).
+- `3,000`-char Output Sieve boundary: `all_classes(compact=true, limit=25)` fits cleanly at `2,256 chars` (`564` est tokens), while an unbounded `file:compact` over a 43-symbol file (`4,182 chars`) still requires `limit`.
+- Core profile surface: `19` syscalls (`--profile core`), `136` passing unit tests (`python3 -m unittest discover -s tests`).
+
+---
+
+## Execution Horizons
+
+### Horizon 1 — Core Runtime Hardening (`v2.1` → `v2.4`)
+- **[x] `v2.1.0` — Low-Latency & Context-Bounded Inspection:**
+  - Per-file `sha256` lazy AST cache in `SynKernel`, automatically invalidated on writes, rollbacks, and branch switches.
+  - `limit`, `offset`, and `compact` pagination in `MEM_QUERY` exposed via MCP schemas.
+  - `.aider*`, runtime directory, and SQLite file exclusions in `WorkspaceBridge`.
+- **[x] `v2.2.0` — Information-Flow Taint & Provenance Tracking:**
+  - `ProvenanceTracker` (`syn/provenance.py`) tracking source trust (`trusted`, `user`, `workspace` vs `untrusted`, `web`, `external`, `foreign_agent`) and explicit `derived_from` edges.
+  - Session-level read-to-write taint propagation blocking self-laundering (`tainted=False` cannot clear session taint).
+  - Automatic `scan_text()` tainting on `BRIDGE_IMPORT`, taint metadata on `BRIDGE_DIFF`, `PERMISSION_DENIED` export blocking on tainted changes (unless explicitly overridden via `allow_tainted=True`), shadow/branch provenance isolation, and `PROVENANCE_STATUS` syscall.
+- **[ ] `v2.3.0` — Scoped Capability Tokens & Attenuation:**
+  - Replace session-wide ambient authority with short-lived, budget-bounded per-task capability tokens (`allowed_syscalls`, `path_prefix`, `max_calls`, `ttl`).
+  - Enforce monotonic attenuation: delegated sub-agents and `AutomataEngine` workflows may narrow permissions, never widen them.
+- **[ ] `v2.4.0` — Static Policy & Automata Verification:**
+  - Extend `MicroVerifier` to statically validate `AutomataEngine` state graphs prior to execution (detecting unbounded cycles, privilege escalation across states, and tainted-to-export paths).
+
+### Horizon 2 — Counterfactual Execution & Proof-Carrying Actions
+- **Cryptographic Causal Audit Chain:** Hash-chained `AuditLog` entries binding `request_id -> capability_id -> provenance_hash -> diff_hash` for offline tamper-evident verification.
+- **Counterfactual Branch Runner:** Deterministic multi-branch evaluation that runs invariant checks across parallel speculative branches before collapsing a verified winner to `BRIDGE_EXPORT`.
+- **Cross-Agent Policy Adapters:** Deterministic capability wrappers enforcing negotiated bounds when external agents invoke `syn-os` over MCP.
+
+### Horizon 3 — Endgame Validation (Adversarial Equivalence)
+- **Public Adversarial Suite:** An open, reproducible suite of 50+ indirect prompt-injection, confused-deputy, data-laundering, and multi-hop exfiltration scenarios (modeled on AgentDojo / InjecAgent patterns) achieving **0% Attack Success Rate** in pure Python stdlib within a `<15 MB` RSS footprint on Termux.
+
+---
+
+## Engineering, Testing & Evidence Standards
+1. **Boundary-Only Testing (Zero Fake Mocks):** Never mock `SynKernel`, `SynFS`, `WorkspaceBridge`, `ProvenanceTracker`, `MicroVM`, or `AutomataEngine` to force green tests. Exercise real in-memory, SQLite `:memory:`, and `tempfile` state.
+2. **Red-Before-Green Security Verification:** Every new security boundary must ship with an adversarial test demonstrating the exploit succeeding prior to the guard (or proving the guard blocks a benign-looking payload with zero regex triggers).
+3. **Strict Data-Backed Claims:** Never publish synthetic guesses or unverified percentages in documentation. Every metric must cite the exact CLI command, target dataset, token estimator (`ceil(len/4)`), runtime environment, and honest failure boundaries.
+4. **Zero-Dependency & Independence Invariants:** Pure Python stdlib only, strict Zero-Bash policy, and 100% independence from `sam-agent` or any external agent framework.
