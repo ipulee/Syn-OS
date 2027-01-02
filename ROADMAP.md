@@ -43,11 +43,17 @@ Horizon 1 (`v2.1` → `v2.4`) is **complete**. Future agents extending `syn-os` 
 
 **Non-Negotiable Invariants:** Zero external dependencies (pure Python stdlib), Zero-Bash policy, 100% independence from `sam-agent`, and zero internal mocks in tests.
 
-### Horizon 2 — Counterfactual Execution & Proof-Carrying Actions
-- **Cryptographic Causal Audit Chain (`v2.5.0` target):** Upgrade `AuditLog` (`syn/guard.py`) from plain SQLite rows to a tamper-evident SHA-256 hash chain (`prev_hash -> request_id -> capability_id -> spec_hash -> provenance_hash -> diff_hash`) with an offline verification CLI/API and replay-divergence checks (addressing the *trusted-log problem* and *A2Auth* replay-divergence findings, 2026).
-- **Counterfactual Branch Runner (`v2.6.0` target):** Deterministic multi-branch runner built on `BranchManager` + `MicroVerifier` that evaluates invariant checks across parallel speculative branches and prunes losing trajectories before collapsing a single verified winner to `BRIDGE_EXPORT`.
-- **Cross-Agent Policy Adapters:** Deterministic capability wrappers enforcing negotiated bounds (allowed syscalls, path prefixes, step budgets) when external peer agents invoke `syn-os` over MCP.
-- **MCP `2026-07-28` Dual-Lane Stateless Core Compatibility:** Support self-describing `_meta` requests without requiring a stateful `initialize` handshake, add `ttlMs` / `cacheScope` hints to `tools/list`, and evaluate `resultType: "input_required"` multi-round-trip confirmation for high-risk `BRIDGE_EXPORT` calls while preserving `2024-11-05` `stdio` compatibility.
+### Horizon 2 — Counterfactual Execution & Proof-Carrying Actions (`v2.5` → `v2.7`)
+- **[ ] `v2.5.0` — Cryptographic Causal Audit Chain & Offline Verifier (`syn/guard.py`, `syn/kernel.py`):**
+  - Upgrade `AuditLog` to an append-only SHA-256 hash chain (`seq`, `prev_hash`, `entry_hash` binding `request_id -> syscall -> ok -> capability_id -> spec_hash -> provenance_hash -> diff_hash`).
+  - Add `AUDIT_VERIFY` (offline chain integrity check detecting row edits, deletions, insertions, or reordering), **tombstone redaction** (erasing sensitive payloads without breaking chain verification), and external **chain-head receipt export** (solving the *trusted-log problem*, 2026).
+  - *Honest scope:* Cryptographic chaining detects post-write tampering; it cannot observe actions that bypass `SynKernel` entirely.
+- **[ ] `v2.6.0` — Semantics-Aware Counterfactual Branch Runner (`syn/branch.py`, `syn/kernel.py`):**
+  - Build a selective speculative runner on `BranchManager` + `MicroVerifier`: trigger shadow/branch forks only on mutating/risky turns (avoiding wasted snapshots on read-only turns, per *Crab* 2026), evaluate safety invariants across candidate trajectories, prune failing branches, and collapse one verified winner to `BRIDGE_EXPORT`.
+- **[ ] `v2.7.0` — Cross-Agent Policy Adapters & MCP `2026-07-28` Dual-Lane Compatibility (`syn/mcp.py`):**
+  - Provide deterministic capability wrappers enforcing negotiated bounds (allowed syscalls, path prefixes, step budgets) when external peer agents invoke `syn-os` over MCP.
+  - Support stateless self-describing `_meta` requests (without requiring stateful `initialize`), `ttlMs`/`cacheScope` hints on `tools/list`, and `input_required` confirmation for `BRIDGE_EXPORT` while preserving `2024-11-05` `stdio` compatibility.
+- *Explicitly excluded from Horizon 2 (zero-bloat):* No blockchain anchoring, external TSA servers, or eBPF/container checkpointing.
 
 ### Horizon 3 — Endgame Validation (Adversarial Equivalence)
 - **Public Adversarial Suite:** An open, reproducible suite of 50+ indirect prompt-injection, confused-deputy, data-laundering, and multi-hop exfiltration scenarios (modeled on AgentDojo / InjecAgent patterns) achieving **0% Attack Success Rate** in pure Python stdlib within a `<15 MB` RSS footprint on Termux.
